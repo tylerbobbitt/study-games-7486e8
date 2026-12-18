@@ -1,0 +1,272 @@
+<!DOCTYPE HTML>
+<html lang='en'>
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<title>World Capitals Trainer</title>
+	<link rel="manifest" href="../manifest.webmanifest">
+	<meta name="theme-color" content="#20052e">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black">
+	<meta name="apple-mobile-web-app-title" content="Study Games">
+	<link rel="apple-touch-icon" href="../icons/icon-180.png">
+	<script src="web.js"></script>
+	<link href='style.css' rel='stylesheet' />
+	<link href='quicklearn.css' rel='stylesheet' />
+	<script src='d3.min.js'></script>
+	<script src='data.js'></script>
+	<script src='more.js'></script>
+	<script src='transfer.js' data-prefix='capitalsTrainer.'></script>
+	<link href="web.css" rel="stylesheet" />
+</head>
+<body>
+	<div id="app">
+		<div id="mapcontainer">
+			<svg id="map"></svg>
+			<div id="map-tooltip" hidden></div>
+			<div id="map-help">Scroll to zoom · drag to pan</div>
+		</div>
+
+		<div id="sidebar">
+			<header>
+				<a class="web-home" href="../">◀ All games</a>
+				<h1>World Capitals Trainer</h1>
+				<p class="subtitle">Pick what to study, then learn or test yourself on capitals.</p>
+				<div class="tabs main-tabs" id="main-tabs">
+					<button class="tab active" data-view="setup">Play</button>
+					<button class="tab" data-view="ql">Quick Learn</button>
+					<button class="tab" data-view="mini">Mini games</button>
+					<button class="tab" data-view="stats">My Progress</button>
+				</div>
+			</header>
+
+			<!-- STEP 1: SETUP -->
+			<div id="step-setup">
+				<section class="panel">
+					<h2>1 · What to study</h2>
+					<div class="tabs" id="select-tabs">
+						<button class="tab active" data-sel="continent">Continent</button>
+						<button class="tab" data-sel="countries">Countries</button>
+						<button class="tab" data-sel="random">Random</button>
+					</div>
+
+					<div class="sel-panel" id="sel-continent">
+						<p class="hint">Click a continent on the map (or pick one here).</p>
+						<div class="chip-row" id="continent-chips"></div>
+						<label class="slider-row" id="continent-count-row">
+							<span>Number of countries: <strong id="continent-count-value">10</strong> <span id="continent-count-max" class="muted"></span></span>
+							<input type="range" id="continent-count" min="1" max="10" step="1" value="10" />
+						</label>
+						<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
+						<div class="sub-label">Pull from</div>
+						<div class="seg" data-group="continent-pool">
+							<button class="seg-btn active" data-val="all" data-sum="All countries">All</button>
+							<button class="seg-btn" data-val="unlearned">Not learned yet</button>
+							<button class="seg-btn" data-val="learned">Learned</button>
+						</div>
+						</div></details>
+					</div>
+
+					<div class="sel-panel" id="sel-countries" hidden>
+						<p class="hint">Click countries on the map, or check them in the list. Tiny countries show as dots.</p>
+						<div class="input-row">
+							<input type="text" id="country-search" placeholder="Search countries…" autocomplete="off" />
+						</div>
+						<div class="list-actions">
+							<button id="countries-clear" class="btn-secondary">Clear selection</button>
+							<button id="countries-all-visible" class="btn-secondary">Select all listed</button>
+						</div>
+						<ul id="country-list"></ul>
+					</div>
+
+					<div class="sel-panel" id="sel-random" hidden>
+						<div class="sub-label">How many</div>
+						<div class="seg" data-group="random-count">
+							<button class="seg-btn" data-val="5">5</button>
+							<button class="seg-btn active" data-val="10">10</button>
+							<button class="seg-btn" data-val="20">20</button>
+						</div>
+						<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
+						<div class="sub-label">Pull from</div>
+						<div class="seg" data-group="random-pool">
+							<button class="seg-btn active" data-val="all" data-sum="All countries">All</button>
+							<button class="seg-btn" data-val="unlearned">Not learned yet</button>
+							<button class="seg-btn" data-val="learned">Learned</button>
+						</div>
+						</div></details>
+					</div>
+				</section>
+
+				<section class="panel">
+					<h2>2 · How to play</h2>
+					<div class="sub-label">Mode</div>
+					<div class="seg" data-group="play-mode">
+						<button class="seg-btn active" data-val="learn">Learn <span class="seg-note">multiple choice</span></button>
+						<button class="seg-btn" data-val="test">Test <span class="seg-note">type it</span></button>
+					</div>
+					<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
+					<div class="sub-label">Difficulty</div>
+					<div class="seg" data-group="difficulty">
+						<button class="seg-btn active" data-val="easy" data-sum="Easy">Easy <span class="seg-note">+ neighbors</span></button>
+						<button class="seg-btn" data-val="hard" data-sum="Hard">Hard <span class="seg-note">outline only</span></button>
+					</div>
+					<label class="check-row" style="margin-top:0.75rem">
+						<input type="checkbox" id="show-name" data-sum="name shown" data-sum-off="no names" /> Show the country's name
+					</label>
+					<label class="check-row" style="margin-top:0.4rem">
+						<input type="checkbox" id="show-nb-names" data-sum="neighbor names" /> Show neighbor names <span class="muted">(Easy mode)</span>
+					</label>
+					</div></details>
+
+					<div class="area-summary">
+						<span id="setup-summary">Choose what to study.</span>
+						<button id="start-btn" class="btn-primary" disabled>Start &rarr;</button>
+					</div>
+				</section>
+
+				<section class="panel progress-panel">
+					<h2>Your progress</h2>
+					<div class="progress-bar"><div id="progress-fill"></div></div>
+					<div class="progress-text"><span id="progress-text"></span>
+						<span><button id="open-stats" class="btn-link">See details</button> · <button id="progress-reset" class="btn-link">Reset</button></span></div>
+					<p class="hint" style="margin:0.4rem 0 0">A country counts as learned once you get it right in Test mode (and stays learned until you miss it in Test).</p>
+				</section>
+			</div>
+
+			<!-- QUICK LEARN (built by quicklearn.js) -->
+			<div id="step-ql" hidden></div>
+
+			<!-- MINI GAMES -->
+			<div id="step-mini" hidden>
+				<section class="panel" id="mini-home">
+					<h2>Mini games</h2>
+					<div class="sub-label" style="margin-top:0">Countries from</div>
+					<div class="seg" id="mini-area"></div>
+					<div class="ql-modes">
+						<div class="ql-mode" data-game="outline">
+							<div class="ql-mode-head"><b>Name the outline</b><span class="ql-mode-tag mini-tag-outline">type the country</span></div>
+							<p class="ql-mode-desc">See a country's shape on the map and type its name.</p>
+							<label class="check-row"><input type="checkbox" id="mini-neighbors" /> Show the neighbors</label>
+							<div class="sub-label">Questions</div>
+							<div class="seg mini-count"></div>
+							<p class="ql-mode-desc mini-desc"></p>
+							<button class="btn-primary mini-go">Start &rarr;</button>
+						</div>
+						<div class="ql-mode" data-game="pin">
+							<div class="ql-mode-head"><b>Pin the capital</b><span class="ql-mode-tag mini-tag-pin">click the map</span></div>
+							<p class="ql-mode-desc">You're shown a country — click where its capital is.</p>
+							<label class="check-row"><input type="checkbox" id="mini-learned" /> Only capitals I've learned</label>
+							<div class="sub-label">Questions</div>
+							<div class="seg mini-count"></div>
+							<p class="ql-mode-desc mini-desc"></p>
+							<button class="btn-primary mini-go">Start &rarr;</button>
+						</div>
+						<div class="ql-mode" data-game="flag">
+							<div class="ql-mode-head"><b>Name the flag</b><span class="ql-mode-tag mini-tag-flag">type the country</span></div>
+							<p class="ql-mode-desc">Just the flag — no map — type the country.</p>
+							<div class="sub-label">Questions</div>
+							<div class="seg mini-count"></div>
+							<p class="ql-mode-desc mini-desc"></p>
+							<button class="btn-primary mini-go">Start &rarr;</button>
+						</div>
+					</div>
+				</section>
+				<section class="panel" id="mini-play" hidden>
+					<div class="play-header">
+						<h2 id="mini-label"></h2>
+						<button id="mini-exit" class="btn-link">&larr; Exit</button>
+					</div>
+					<div class="score-row"><span id="mini-progress"></span><span id="mini-score"></span></div>
+					<div class="qbar"><div id="mini-bar"></div></div>
+					<div class="mini-flag" id="mini-flag" hidden></div>
+					<div class="prompt" id="mini-prompt"></div>
+					<div id="mini-type-ui">
+						<div class="input-row">
+							<input type="text" id="mini-input" placeholder="Type the country" autocomplete="off" spellcheck="false" />
+							<button id="mini-guess" class="btn-primary">Guess</button>
+						</div>
+						<button id="mini-idk" class="btn-secondary">I don't know</button>
+					</div>
+					<div id="mini-pin-ui" hidden>
+						<button id="mini-pin-idk" class="btn-secondary">I don't know</button>
+					</div>
+					<div class="feedback" id="mini-feedback"></div>
+					<div class="mode-actions"><button id="mini-next" class="btn-primary" hidden>Next &rarr;</button></div>
+					<p class="hint key-hint" id="mini-keys"></p>
+				</section>
+				<section class="panel" id="mini-done" hidden>
+					<h2 id="mini-done-title">Round complete</h2>
+					<div class="big-score" id="mini-done-score"></div>
+					<div class="mode-actions summary-actions">
+						<button id="mini-redo" class="btn-primary">Redo the ones I missed</button>
+						<button id="mini-again" class="btn-secondary">New round</button>
+						<button id="mini-home-btn" class="btn-secondary">Back to mini games</button>
+					</div>
+					<ul class="result-list" id="mini-done-list"></ul>
+				</section>
+			</div>
+
+			<!-- MY PROGRESS -->
+			<div id="step-stats" hidden>
+				<section class="panel">
+					<h2>My progress</h2>
+					<p class="stats-overall" id="stats-overall"></p>
+					<div class="sub-label">Color the map by times practiced in</div>
+					<div class="seg" data-group="stat-metric">
+						<button class="seg-btn active" data-val="learn">Learn</button>
+						<button class="seg-btn" data-val="test">Test</button>
+						<button class="seg-btn" data-val="total">Both</button>
+					</div>
+					<div id="heat-legend"></div>
+					<p class="hint" style="margin:0.6rem 0 0">Click a country on the map to jump to it below; click a row to zoom the map to it.</p>
+				</section>
+				<div id="stats-list"></div>
+			</div>
+
+			<!-- STEP 2: PLAY -->
+			<section id="step-play" class="panel" hidden>
+				<div class="play-header">
+					<h2 id="play-label"></h2>
+					<button id="exit-play" class="btn-link">&larr; Exit</button>
+				</div>
+				<div class="score-row"><span id="play-progress"></span><span id="play-score"></span></div>
+				<div class="qbar"><div id="qbar-fill"></div></div>
+				<div class="prompt" id="play-prompt"></div>
+
+				<div id="learn-ui">
+					<div class="mc-options" id="mc-options"></div>
+				</div>
+				<div id="test-ui" hidden>
+					<div class="input-row">
+						<input type="text" id="test-input" placeholder="Type the capital" autocomplete="off" spellcheck="false" />
+						<button id="test-submit" class="btn-primary">Guess</button>
+					</div>
+					<button id="test-giveup" class="btn-secondary">I don't know</button>
+				</div>
+
+				<div class="feedback" id="play-feedback"></div>
+				<div class="mode-actions">
+					<button id="next-btn" class="btn-primary" hidden>Next &rarr;</button>
+				</div>
+				<p class="hint key-hint" id="key-hint"></p>
+			</section>
+
+			<!-- STEP 3: ROUND SUMMARY -->
+			<section id="step-summary" class="panel" hidden>
+				<h2 id="summary-title">Round complete</h2>
+				<div class="big-score" id="summary-score"></div>
+				<div class="mode-actions summary-actions">
+					<button id="redo-btn" class="btn-primary">Redo the ones I missed</button>
+					<button id="replay-btn" class="btn-secondary">Replay from start</button>
+					<button id="exit-btn" class="btn-secondary">Exit</button>
+				</div>
+				<ul class="result-list" id="summary-list"></ul>
+			</section>
+		</div>
+	</div>
+	<script src="quicklearn.js"></script>
+	<script src="app.js"></script>
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
+</body>
+</html>

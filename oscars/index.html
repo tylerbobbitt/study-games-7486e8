@@ -1,0 +1,198 @@
+<!DOCTYPE HTML>
+<html lang='en'>
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<title>Oscars Trainer</title>
+	<link rel="manifest" href="../manifest.webmanifest">
+	<meta name="theme-color" content="#20052e">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black">
+	<meta name="apple-mobile-web-app-title" content="Study Games">
+	<link rel="apple-touch-icon" href="../icons/icon-180.png">
+	<script src="web.js"></script>
+	<link href='style.css' rel='stylesheet' />
+	<link href='oscars.css' rel='stylesheet' />
+	<link href='quicklearn.css' rel='stylesheet' />
+	<script src='d3.min.js'></script>
+	<script src='data.js'></script>
+	<script src='more.js'></script>
+	<script src='transfer.js' data-prefix='oscarsTrainer.'></script>
+	<script src='photos.js' onerror="window.OSCAR_PHOTOS={people:{},casts:{}}"></script>
+	<link href="web.css" rel="stylesheet" />
+</head>
+<body>
+	<div id="app">
+		<div id="mapcontainer">
+			<svg id="grid" hidden></svg>
+			<div id="stage" hidden></div>
+			<div id="map-tooltip" hidden></div>
+			<div id="grid-help"></div>
+		</div>
+
+		<div id="sidebar">
+			<header>
+				<a class="web-home" href="../">◀ All games</a>
+				<h1>Oscars Trainer</h1>
+				<p class="subtitle">Best Picture and the four acting awards, by ceremony year.</p>
+				<div class="tabs main-tabs" id="main-tabs">
+					<button class="tab active" data-view="setup">Play</button>
+					<button class="tab" data-view="ql">Quick Learn</button>
+					<button class="tab" data-view="stats">My Progress</button>
+				</div>
+			</header>
+
+			<!-- SETUP -->
+			<div id="step-setup">
+				<section class="panel">
+					<h2>1 · Years</h2>
+					<p class="hint">Drag across years on the grid, use the sliders, or pick a decade.</p>
+					<div class="year-inputs">
+						<label>From <input type="number" id="year-from" /></label>
+						<span class="muted">to</span>
+						<label><input type="number" id="year-to" /></label>
+					</div>
+					<div class="dual-range">
+						<input type="range" id="range-from" />
+						<input type="range" id="range-to" />
+					</div>
+					<div class="chip-row" id="decade-chips"></div>
+				</section>
+
+				<section class="panel">
+					<h2>2 · Categories</h2>
+					<div class="cat-checks" id="cat-checks"></div>
+				</section>
+
+				<section class="panel">
+					<h2>3 · How to play</h2>
+					<div class="sub-label">Mode</div>
+					<div class="seg" data-group="play-mode">
+						<button class="seg-btn active" data-val="learn">Learn <span class="seg-note">pick from nominees</span></button>
+						<button class="seg-btn" data-val="test">Test <span class="seg-note">type it</span></button>
+					</div>
+					<div class="sub-label">How many</div>
+					<div class="seg" data-group="count">
+						<button class="seg-btn active" data-val="all">All in range</button>
+						<button class="seg-btn" data-val="5">5</button>
+						<button class="seg-btn" data-val="10">10</button>
+						<button class="seg-btn" data-val="20">20</button>
+					</div>
+					<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
+					<div class="sub-label">Pull from</div>
+					<div class="seg" data-group="pool">
+						<button class="seg-btn active" data-val="all" data-sum="All awards">All</button>
+						<button class="seg-btn" data-val="unlearned">Not learned yet</button>
+						<button class="seg-btn" data-val="learned">Learned</button>
+					</div>
+					<div class="sub-label">Order</div>
+					<div class="seg" data-group="order">
+						<button class="seg-btn active" data-val="shuffle">Shuffled</button>
+						<button class="seg-btn" data-val="chrono">Oldest first</button>
+					</div>
+					<div class="sub-label">Difficulty</div>
+					<div class="seg" data-group="difficulty">
+						<button class="seg-btn active" data-val="easy" data-sum="Easy">Easy <span class="seg-note">with photos</span></button>
+						<button class="seg-btn" data-val="hard" data-sum="Hard">Hard <span class="seg-note">no photos</span></button>
+					</div>
+					<label class="check-row" style="margin-top:0.75rem">
+						<input type="checkbox" id="name-film" data-sum="name the film" /> Also name the film <span class="muted">(acting awards)</span>
+					</label>
+					<div class="sub-label">Easy-mode hints</div>
+					<label class="check-row">
+						<input type="checkbox" id="hint-actors" data-sum="actor names" /> Show actor names <span class="muted">(Best Picture cast)</span>
+					</label>
+					<label class="check-row" style="margin-top:0.35rem">
+						<input type="checkbox" id="hint-roles" data-sum="character names" /> Show character names
+					</label>
+					</div></details>
+					<div class="area-summary">
+						<span id="setup-summary"></span>
+						<button id="clear-clicks" class="btn-link" hidden style="align-self:flex-start">Undo stripe clicks</button>
+						<button id="start-btn" class="btn-primary" disabled>Start &rarr;</button>
+					</div>
+				</section>
+
+				<section class="panel progress-panel">
+					<h2>Your progress</h2>
+					<div class="progress-bar"><div id="progress-fill"></div></div>
+					<div class="progress-text"><span id="progress-text"></span>
+						<span><button id="open-stats" class="btn-link">See details</button> · <button id="progress-reset" class="btn-link">Reset</button></span></div>
+					<p class="hint" style="margin:0.4rem 0 0">An award counts as learned once you get it right in Test mode (and stays learned until you miss it in Test).</p>
+				</section>
+				<p class="credit">Photos from <a href="https://www.themoviedb.org" target="_blank">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Nominee data: DLu/oscar_data.</p>
+			</div>
+
+			<!-- QUICK LEARN (built by quicklearn.js) -->
+			<div id="step-ql" hidden></div>
+
+			<!-- MY PROGRESS -->
+			<div id="step-stats" hidden>
+				<section class="panel">
+					<h2>My progress</h2>
+					<p class="stats-overall" id="stats-overall"></p>
+					<div class="sub-label">Color the grid by times practiced in</div>
+					<div class="seg" data-group="stat-metric">
+						<button class="seg-btn active" data-val="learn">Learn</button>
+						<button class="seg-btn" data-val="test">Test</button>
+						<button class="seg-btn" data-val="total">Both</button>
+					</div>
+					<div id="heat-legend"></div>
+					<p class="hint" style="margin:0.6rem 0 0">Click a stripe on the grid to jump to it below.</p>
+				</section>
+				<div id="stats-list"></div>
+			</div>
+
+			<!-- PLAY -->
+			<section id="step-play" class="panel" hidden>
+				<div class="play-header">
+					<h2 id="play-label"></h2>
+					<button id="exit-play" class="btn-link">&larr; Exit</button>
+				</div>
+				<div class="score-row"><span id="play-progress"></span><span id="play-score"></span></div>
+				<div class="qbar"><div id="qbar-fill"></div></div>
+				<div class="prompt" id="play-prompt"></div>
+
+				<div id="learn-ui">
+					<div class="mc-step-label" id="mc-step-label"></div>
+					<div class="mc-options" id="mc-options"></div>
+				</div>
+				<div id="test-ui" hidden>
+					<div class="input-row">
+						<input type="text" id="test-input" placeholder="Type the winner" autocomplete="off" spellcheck="false" />
+					</div>
+					<div class="input-row" id="film-row" hidden>
+						<input type="text" id="film-input" placeholder="…and the film" autocomplete="off" spellcheck="false" />
+					</div>
+					<div class="mode-actions">
+						<button id="test-submit" class="btn-primary">Guess</button>
+						<button id="test-giveup" class="btn-secondary">I don't know</button>
+					</div>
+				</div>
+
+				<div class="feedback" id="play-feedback"></div>
+				<div class="mode-actions">
+					<button id="next-btn" class="btn-primary" hidden>Next &rarr;</button>
+				</div>
+				<p class="hint key-hint" id="key-hint"></p>
+			</section>
+
+			<!-- SUMMARY -->
+			<section id="step-summary" class="panel" hidden>
+				<h2 id="summary-title">Round complete</h2>
+				<div class="big-score" id="summary-score"></div>
+				<div class="mode-actions summary-actions">
+					<button id="redo-btn" class="btn-primary">Redo the ones I missed</button>
+					<button id="replay-btn" class="btn-secondary">Replay from start</button>
+					<button id="exit-btn" class="btn-secondary">Exit</button>
+				</div>
+				<ul class="result-list" id="summary-list"></ul>
+			</section>
+		</div>
+	</div>
+	<script src="quicklearn.js"></script>
+	<script src="app.js"></script>
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
+</body>
+</html>

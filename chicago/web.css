@@ -1,0 +1,19 @@
+/* online (phone) version */
+@supports (height: 100dvh) { #app { height: 100dvh; } }
+.web-dialog { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, 0.6); }
+.web-dialog-card { width: 100%; max-width: 380px; background: var(--panel, #2a0b3d); color: var(--text, #fff); border: 1px solid var(--border, rgba(255,255,255,.15)); border-radius: 12px; padding: 1.1rem 1.2rem; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.web-dialog-card p { margin: 0 0 1rem; line-height: 1.45; }
+.web-dialog-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
+@media only screen and (max-width: 900px) {
+	#mapcontainer { height: 42vh; }
+	#sidebar { height: 58vh; padding: 1rem 0.9rem 2rem; }
+	@supports (height: 100dvh) { #mapcontainer { height: 42dvh; } #sidebar { height: 58dvh; } }
+	header h1 { font-size: 1.2rem; }
+	header .subtitle { display: none; }
+	input, select, textarea { font-size: 16px !important; }   /* stops iPhone zooming in on typing */
+	.btn-primary, .btn-secondary, .mc-option, .seg-btn, .tab { min-height: 40px; }
+	.check-row input { width: 20px; height: 20px; }
+	#map-help { display: none; }
+}
+.web-home { display: inline-block; margin: 0 0 0.5rem; color: var(--muted, #c6b3d6); text-decoration: none; font-size: 0.9rem; }
+.web-home:hover { color: var(--text, #fff); }

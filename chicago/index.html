@@ -1,0 +1,162 @@
+<!DOCTYPE HTML>
+<html lang='en'>
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<title>Chicago Street Trainer</title>
+	<link rel="manifest" href="../manifest.webmanifest">
+	<meta name="theme-color" content="#20052e">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black">
+	<meta name="apple-mobile-web-app-title" content="Study Games">
+	<link rel="apple-touch-icon" href="../icons/icon-180.png">
+	<script src="web.js"></script>
+	<script src='https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js'></script>
+	<script>window.mapboxgl = window.maplibregl;</script>
+	<link href='https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css' rel='stylesheet' />
+	<link href='style.css' rel='stylesheet' />
+	<link href='shared.css' rel='stylesheet' />
+	<link href='quicklearn.css' rel='stylesheet' />
+	<script src='d3.min.js'></script>
+	<script src='more.js'></script>
+	<script src='transfer.js' data-prefix='chicagoTrainer.'></script>
+	<script src='streetdata.js'></script>
+	<script src='neighborhoods.js'></script>
+	<script src='majorstreets.js'></script>
+	<link href="web.css" rel="stylesheet" />
+</head>
+<body>
+	<div id="app">
+		<div id="mapcontainer">
+			<div id="map"></div>
+		</div>
+
+		<div id="sidebar">
+			<header>
+				<a class="web-home" href="../">◀ All games</a>
+				<h1>Chicago Street Trainer</h1>
+				<p class="subtitle">Pick an area, then quiz yourself on its streets.</p>
+				
+				<div class="tabs main-tabs" id="main-tabs">
+					<button class="tab active" data-view="play">Play</button>
+					<button class="tab" data-view="ql">Quick Learn</button>
+				</div>
+			</header>
+
+			<!-- QUICK LEARN (built by quicklearn.js) -->
+			<div id="step-ql" hidden></div>
+
+			<!-- STEP 1: AREA SELECTION -->
+			<section id="step-area" class="panel">
+				<h2>1 · Choose your area</h2>
+				<div class="tabs" id="area-tabs">
+					<button class="tab active" data-method="box">Draw a box</button>
+					<button class="tab" data-method="point">Point &amp; radius</button>
+					<button class="tab" data-method="hoods">Neighborhoods</button>
+					<button class="tab" data-method="majors">Major streets</button>
+				</div>
+
+				<div class="area-panel" id="panel-box">
+					<p class="hint">Drag normally to pan the map and find your spot. Hold <kbd>Shift</kbd> and drag to draw a square area.</p>
+					<button id="box-clear" class="btn-secondary">Clear box</button>
+				</div>
+
+				<div class="area-panel" id="panel-point" hidden>
+					<p class="hint">Click the map to set a center point.</p>
+					<label class="slider-row">Radius: <span id="radius-value">0.5</span> mi
+						<input type="range" id="radius-slider" min="0.1" max="3" step="0.1" value="0.5" />
+					</label>
+				</div>
+
+				<div class="area-panel" id="panel-hoods" hidden>
+					<p class="hint">Click neighborhoods on the map, or check them below. Pick as many as you like.</p>
+					<div class="hood-actions">
+						<button id="hoods-clear" class="btn-secondary">Clear selection</button>
+					</div>
+					<ul id="hood-list"></ul>
+				</div>
+
+				<div class="area-panel" id="panel-majors" hidden>
+					<p class="hint">Chicago's 60 major streets — spaced a mile (or half-mile) apart, the backbone of the CTA bus grid. No drawing needed, just hit start.</p>
+				</div>
+
+				<div class="area-summary">
+					<label class="check-row" id="majors-only-row">
+						<input type="checkbox" id="majors-only" /> Major streets only (within this area)
+					</label>
+					<span id="area-count">Draw or select an area to begin.</span>
+					<button id="confirm-area" class="btn-primary" disabled>Start playing &rarr;</button>
+				</div>
+			</section>
+
+			<!-- STEP 2: PLAY -->
+			<section id="step-play" class="panel" hidden>
+				<div class="play-header">
+					<h2 id="play-area-label"></h2>
+					<button id="change-area" class="btn-link">&larr; Change area</button>
+				</div>
+
+				<div class="tabs" id="mode-tabs">
+					<button class="tab active" data-mode="quiz">Quiz</button>
+					<button class="tab" data-mode="learn">Learn</button>
+					<button class="tab" data-mode="cycle">Cycle</button>
+					<button class="tab" data-mode="mc">Multiple choice</button>
+				</div>
+
+				<!-- QUIZ MODE -->
+				<div class="mode-panel" id="mode-quiz">
+					<div class="score-row"><span id="quiz-score">0 / 0 found</span></div>
+					<div class="prompt">Name the highlighted street:</div>
+					<div class="input-row">
+						<input type="text" id="quiz-input" placeholder="Type a street name" autocomplete="off" />
+						<button id="quiz-submit" class="btn-primary">Guess</button>
+					</div>
+					<div class="feedback" id="quiz-feedback"></div>
+					<div class="mode-actions">
+						<button id="quiz-skip" class="btn-secondary">Skip</button>
+						<button id="quiz-reveal" class="btn-secondary">Reveal</button>
+						<button id="quiz-restart" class="btn-secondary">Restart</button>
+					</div>
+					<ul class="found-list" id="quiz-found"></ul>
+				</div>
+
+				<!-- LEARN MODE -->
+				<div class="mode-panel" id="mode-learn" hidden>
+					<p class="hint">Click any highlighted street on the map to see its name.</p>
+					<div class="reveal-card" id="learn-reveal">Click a street&hellip;</div>
+					<div class="mode-actions">
+						<button id="learn-random" class="btn-secondary">Show me one</button>
+					</div>
+				</div>
+
+				<!-- CYCLE MODE -->
+				<div class="mode-panel" id="mode-cycle" hidden>
+					<div class="score-row"><span id="cycle-index">0 / 0</span></div>
+					<div class="reveal-card" id="cycle-name">&mdash;</div>
+					<div class="mode-actions">
+						<button id="cycle-prev" class="btn-secondary">&larr; Prev</button>
+						<button id="cycle-next" class="btn-primary">Next &rarr;</button>
+					</div>
+					<label class="check-row"><input type="checkbox" id="cycle-shuffle" checked /> Shuffle order</label>
+				</div>
+
+				<!-- MULTIPLE CHOICE MODE -->
+				<div class="mode-panel" id="mode-mc" hidden>
+					<div class="score-row"><span id="mc-score">0 / 0</span></div>
+					<div class="prompt">Which street is highlighted?</div>
+					<div class="mc-options" id="mc-options"></div>
+					<div class="mode-actions">
+						<button id="mc-next" class="btn-primary" hidden>Next &rarr;</button>
+						<button id="mc-restart" class="btn-secondary">Restart</button>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+	<script src="quicklearn.js"></script>
+	<script src="app.js"></script>
+	<script src="quicklearn-chicago.js"></script>
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
+</body>
+</html>
