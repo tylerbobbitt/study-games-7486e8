@@ -1,7 +1,6 @@
-/* Study Games offline helper. Pages come from the network when there is one (so updates show up
-   right away) and from the copy saved on the phone when there isn't. Everything else (scripts, data,
-   photos, the map library) is served from the saved copy and refreshed in the background. */
-const CACHE = 'study-games-80790814b6';
+/* Study Games offline helper. Everything comes from the network when there is one (so an update
+   never mixes old and new files) and from the copy saved on this device when there isn't. */
+const CACHE = 'study-games-8f6343e9e2';
 self.addEventListener('install', e => {
 	e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icons/icon-180.png'])).then(() => self.skipWaiting()));
 });
@@ -12,15 +11,9 @@ self.addEventListener('fetch', e => {
 	const req = e.request;
 	if (req.method !== 'GET') return;
 	const url = new URL(req.url);
-	const same = url.origin === self.location.origin;
-	if (!same && url.hostname !== 'cdnjs.cloudflare.com') return;
-	const keep = res => { if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; };
-	if (req.mode === 'navigate') {
-		e.respondWith(fetch(req).then(keep).catch(() => caches.match(req).then(r => r || caches.match('./'))));
-		return;
-	}
-	e.respondWith(caches.match(req).then(hit => {
-		const net = fetch(req).then(keep).catch(() => hit);
-		return hit || net;
-	}));
+	if (url.origin !== self.location.origin && url.hostname !== 'cdnjs.cloudflare.com') return;   // GitHub sync etc. go straight through
+	e.respondWith(fetch(req).then(res => {
+		if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+		return res;
+	}).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('./') : Response.error()))));
 });
