@@ -1,0 +1,86 @@
+/* Quick Learn (shared) */
+.ql-stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.ql-stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.6rem 0.4rem; text-align: center; }
+.ql-stat b { display: block; font-size: 1.5rem; line-height: 1.1; }
+.ql-stat span { font-size: 0.72rem; color: var(--muted); }
+.ql-started { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+.ql-start { flex: 1 1 auto; padding: 0.75rem 1rem; font-size: 0.95rem; }
+.ql-opt { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.82rem; color: var(--muted); margin-top: 0.6rem; }
+.ql-opt select { flex: 1; max-width: 60%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 0.4rem; padding: 0.35rem 0.4rem; font-size: 0.85rem; }
+.ql-upnext { margin: 0; padding-left: 1.3rem; font-size: 0.85rem; line-height: 1.6; }
+.ql-level-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel-2); margin-bottom: 0.6rem; }
+.ql-level-bar span { height: 100%; }
+.ql-level-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem 0.8rem; font-size: 0.78rem; color: var(--muted); }
+.ql-level-legend span { display: flex; align-items: center; gap: 0.4rem; }
+.ql-level-legend b { margin-left: auto; color: var(--text); }
+.ql-level-legend i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; border: 1px solid var(--border); }
+.ql-new-badge { display: inline-block; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; color: #1a1030; background: #ff6bd6; border-radius: 999px; padding: 0.15rem 0.6rem; margin-bottom: 0.6rem; }
+.ql-new-badge.known { background: var(--accent); }
+.ql-new-badge.fix { background: var(--bad); }
+.ql-study-q { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ql-study-a { font-size: 1.7rem; font-weight: 700; color: var(--accent-2); margin: 0.2rem 0 0.3rem; line-height: 1.2; }
+.ql-study-sub { font-size: 0.95rem; }
+.ql-study-extra { font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem; }
+.ql-card .prompt { margin-top: 0.2rem; }
+.ql-session .score-row { font-size: 0.78rem; }
+.ql-steps { color: var(--muted); }
+.ql-done .big-score small { display: block; margin: 0.2rem 0 0; }
+.ql-new-badge.lvl { color: #10202b; }
+.ql-exit-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.7rem 0.8rem; margin-bottom: 0.8rem; }
+.ql-exit-title { font-weight: 600; margin-bottom: 0.5rem; }
+.ql-exit-box .mode-actions { margin-bottom: 0; align-items: center; }
+.ql-offer-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.4rem; }
+.ql-offer p { font-size: 0.9rem; color: var(--muted); margin: 0 0 0.8rem; }
+.ql-offer b { color: var(--text); }
+.ql-skip-typing { margin-left: auto; }
+.ql-type-seg .seg-note { font-size: 0.64rem; }
+/* session types on the home screen */
+.ql-modes { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.ql-mode { background: var(--panel-2); border: 1px solid var(--border); border-radius: 0.7rem; padding: 0.7rem 0.8rem; }
+.ql-mode-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.ql-mode-head b { font-size: 1rem; }
+.ql-mode-tag { font-size: 0.68rem; padding: 0.12rem 0.45rem; border-radius: 999px; color: #111; font-weight: 600; white-space: nowrap; }
+.ql-mode-tag.new { background: #ff6bd6; }
+.ql-mode-tag.mixed { background: #a6d05a; }
+.ql-mode-tag.review { background: #5b8def; color: #fff; }
+.ql-mode-desc { font-size: 0.8rem; color: var(--muted); margin: 0.35rem 0 0.55rem; }
+.ql-mode .btn-primary { width: 100%; }
+.ql-mode .btn-primary:disabled { opacity: 0.45; cursor: default; }
+.ql-level-pick { display: block; margin-top: 0.5rem; }
+.ql-level-pick-label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; }
+.ql-lvl-dot { width: 0.8rem; height: 0.8rem; border-radius: 3px; display: inline-block; }
+.ql-level-slider { width: 100%; margin: 0.4rem 0 0; accent-color: var(--accent); }
+.ql-level-ticks { display: flex; justify-content: space-between; font-size: 0.66rem; color: var(--muted); padding: 0 0.15rem; }
+.ql-level-ticks i { font-style: normal; }
+
+/* collapsible "More options" (more.js) */
+details.more { margin-top: 0.8rem; border: 1px solid var(--border); border-radius: 0.6rem; background: var(--panel-2); }
+details.more > summary { list-style: none; cursor: pointer; padding: 0.5rem 0.7rem; display: flex; align-items: baseline; gap: 0.6rem; font-size: 0.82rem; user-select: none; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: '▸'; color: var(--muted); transition: transform 0.15s; display: inline-block; }
+details.more[open] > summary::before { transform: rotate(90deg); }
+.more-title { font-weight: 600; white-space: nowrap; }
+.more-sum { color: var(--muted); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; text-align: right; }
+details.more[open] .more-sum { visibility: hidden; }
+.more-body { padding: 0 0.7rem 0.7rem; }
+.more-body > .sub-label:first-child { margin-top: 0.1rem; }
+.ql-mode-tag.type { background: #ff9f43; }
+.ql-toggle-card .ql-toggles .check-row + .check-row { margin-top: 0.35rem; }
+.ql-toggles-session { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; padding: 0.4rem 0.6rem; margin-bottom: 0.6rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.82rem; }
+.ql-toggles-session[hidden] { display: none; }
+.ql-bar { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.ql-mode-tag.smart { background: #b07cf0; color: #fff; }
+.ql-why { margin: -0.2rem 0 0.55rem; font-size: 0.8rem; }
+.ql-why summary { cursor: pointer; color: var(--muted); }
+.ql-why-list { margin: 0.35rem 0 0; padding-left: 1.3rem; }
+.ql-why-list li { margin: 0.1rem 0; }
+.ql-why-list li > span + b, .ql-why-list li b { float: right; font-weight: 600; }
+.ql-group-card .ql-groups { display: grid; gap: 0.3rem; }
+.ql-group-card .ql-lvl-dot { margin-right: 0.15rem; }
+.ql-deep-go { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; }
+.ql-deep-go .btn-primary { padding-left: 0.4rem; padding-right: 0.4rem; line-height: 1.2; }
+.ql-deep-go .seg-note { display: block; font-size: 0.68rem; opacity: 0.8; font-weight: 400; margin-top: 0.1rem; }
+.ql-deep-go .btn-primary:disabled { opacity: 0.45; cursor: default; }
+.ql-deep .ql-toggle-card { margin-bottom: 0.4rem; }
+.ql-new-badge.follow { background: #e8c35a; color: #111; }
+.ql-toggles-session label[hidden] { display: none; }

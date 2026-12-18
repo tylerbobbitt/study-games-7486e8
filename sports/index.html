@@ -1,0 +1,181 @@
+<!DOCTYPE HTML>
+<html lang='en'>
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<title>Sports Champions Trainer</title>
+	<link rel="manifest" href="../manifest.webmanifest">
+	<meta name="theme-color" content="#20052e">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black">
+	<meta name="apple-mobile-web-app-title" content="Study Games">
+	<link rel="apple-touch-icon" href="../icons/icon-180.png">
+	<script src="web.js"></script>
+	<link href='style.css' rel='stylesheet' />
+	<link href='sports.css' rel='stylesheet' />
+	<link href='quicklearn.css' rel='stylesheet' />
+	<script src='d3.min.js'></script>
+	<script src='data.js'></script>
+	<script src='more.js'></script>
+	<script src='sync.js' data-prefix='sportsTrainer.'></script>
+	<script src='transfer.js' data-prefix='sportsTrainer.'></script>
+	<link href="web.css" rel="stylesheet" />
+</head>
+<body>
+	<div id="app">
+		<div id="mapcontainer">
+			<div id="board"></div>
+			<div id="stage" hidden></div>
+			<div id="map-tooltip" hidden></div>
+			<div id="grid-help"></div>
+		</div>
+
+		<div id="sidebar">
+			<header>
+				<a class="web-home" href="../">◀ All games</a>
+				<h1>Sports Champions Trainer</h1>
+				<p class="subtitle">Super Bowl, World Series and NBA champions by year, with MVPs, plus every team's home ground.</p>
+				<div class="tabs main-tabs" id="main-tabs">
+					<button class="tab active" data-view="champs">Champions</button>
+					<button class="tab" data-view="venues">Stadiums</button>
+					<button class="tab" data-view="ql">Quick Learn</button>
+					<button class="tab" data-view="stats">My Progress</button>
+				</div>
+			</header>
+
+			<!-- SETUP (one page, two sections: champions or stadiums) -->
+			<div id="step-setup">
+				<section class="panel">
+					<h2>1 · Leagues</h2>
+					<div class="lg-checks" id="lg-checks"></div>
+				</section>
+
+				<section class="panel section-panel" data-section="champs">
+					<h2>2 · Years</h2>
+					<div class="year-inputs">
+						<label>From <input type="number" id="year-from" /></label>
+						<span class="muted">to</span>
+						<label><input type="number" id="year-to" /></label>
+					</div>
+					<div class="chip-row" id="era-chips"></div>
+					<p class="hint" style="margin:0">Click a year on the board to add it or take it out.</p>
+				</section>
+
+				<section class="panel">
+					<h2 id="how-title">3 · How to play</h2>
+					<div class="sub-label">Mode</div>
+					<div class="seg" data-group="play-mode">
+						<button class="seg-btn active" data-val="learn">Learn <span class="seg-note">pick from 4</span></button>
+						<button class="seg-btn" data-val="test">Test <span class="seg-note">type it</span></button>
+					</div>
+					<div class="sub-label">How many</div>
+					<div class="seg" data-group="count">
+						<button class="seg-btn" data-val="all">All</button>
+						<button class="seg-btn" data-val="5">5</button>
+						<button class="seg-btn active" data-val="10">10</button>
+						<button class="seg-btn" data-val="20">20</button>
+					</div>
+					<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
+					<div class="sub-label">Pull from</div>
+					<div class="seg" data-group="pool">
+						<button class="seg-btn active" data-val="all" data-sum="All">All</button>
+						<button class="seg-btn" data-val="unlearned">Not learned yet</button>
+						<button class="seg-btn" data-val="learned">Learned</button>
+					</div>
+					<div class="sub-label">Order</div>
+					<div class="seg" data-group="order">
+						<button class="seg-btn active" data-val="shuffle">Shuffled</button>
+						<button class="seg-btn" data-val="chrono">In order</button>
+					</div>
+					<div class="section-panel" data-section="champs">
+						<label class="check-row" style="margin-top:0.75rem"><input type="checkbox" id="ask-loser" data-sum="opponent" /> Also name the team they beat</label>
+						<label class="check-row" style="margin-top:0.35rem"><input type="checkbox" id="ask-mvp" data-sum="MVP" /> Also name the MVP <span class="muted">(when there was one)</span></label>
+						<label class="check-row" style="margin-top:0.35rem"><input type="checkbox" id="show-loser" data-sum="show opponent" /> Show the losing team as a hint</label>
+					</div>
+					<div class="section-panel" data-section="venues">
+						<label class="check-row" style="margin-top:0.75rem"><input type="checkbox" id="ask-city" data-sum="city" /> Also name the city</label>
+						<div class="sub-label">Ask</div>
+						<div class="seg" data-group="venue-dir">
+							<button class="seg-btn active" data-val="team" data-sum="team → stadium">Team → stadium</button>
+							<button class="seg-btn" data-val="venue" data-sum="stadium → team">Stadium → team</button>
+						</div>
+					</div>
+					</div></details>
+					<div class="area-summary">
+						<span id="setup-summary"></span>
+						<button id="clear-clicks" class="btn-link" hidden style="align-self:flex-start">Undo board clicks</button>
+						<button id="start-btn" class="btn-primary" disabled>Start &rarr;</button>
+					</div>
+				</section>
+
+				<section class="panel">
+					<h2>Your progress</h2>
+					<div class="progress-bar"><div id="progress-fill"></div></div>
+					<div class="progress-text"><span id="progress-text"></span>
+						<span><button id="open-stats" class="btn-link">See details</button> · <button id="progress-reset" class="btn-link">Reset</button></span></div>
+					<p class="hint" style="margin:0.4rem 0 0">Something counts as learned once you get it right in Test mode (and stays learned until you miss it in Test).</p>
+				</section>
+				<p class="credit">Written from memory: a few recent results and stadium names are marked to double-check in data.js. Team names are as they were at the time; today's name is accepted too.</p>
+			</div>
+
+			<!-- QUICK LEARN (built by quicklearn.js) -->
+			<div id="step-ql" hidden></div>
+
+			<!-- MY PROGRESS -->
+			<div id="step-stats" hidden>
+				<section class="panel">
+					<h2>My progress</h2>
+					<p class="stats-overall" id="stats-overall"></p>
+					<p class="hint" style="margin:0.4rem 0 0">The board shows <span style="color:#3ddc84">learned</span>, <span style="color:#ffc46b">practiced</span> and not yet tried. Click a square to jump to it below.</p>
+				</section>
+				<div id="stats-list"></div>
+			</div>
+
+			<!-- PLAY -->
+			<section id="step-play" class="panel" hidden>
+				<div class="play-header">
+					<h2 id="play-label"></h2>
+					<button id="exit-play" class="btn-link">&larr; Exit</button>
+				</div>
+				<div class="score-row"><span id="play-progress"></span><span id="play-score"></span></div>
+				<div class="qbar"><div id="qbar-fill"></div></div>
+				<div class="prompt" id="play-prompt"></div>
+
+				<div id="learn-ui">
+					<div class="mc-step-label" id="mc-step-label"></div>
+					<div class="mc-options" id="mc-options"></div>
+				</div>
+				<div id="test-ui" hidden>
+					<div id="test-inputs"></div>
+					<div class="mode-actions">
+						<button id="test-submit" class="btn-primary">Guess</button>
+						<button id="test-giveup" class="btn-secondary">I don't know</button>
+					</div>
+				</div>
+
+				<div class="feedback" id="play-feedback"></div>
+				<div class="mode-actions">
+					<button id="next-btn" class="btn-primary" hidden>Next &rarr;</button>
+				</div>
+				<p class="hint key-hint" id="key-hint"></p>
+			</section>
+
+			<!-- SUMMARY -->
+			<section id="step-summary" class="panel" hidden>
+				<h2 id="summary-title">Round complete</h2>
+				<div class="big-score" id="summary-score"></div>
+				<div class="mode-actions summary-actions">
+					<button id="redo-btn" class="btn-primary">Redo the ones I missed</button>
+					<button id="replay-btn" class="btn-secondary">Replay from start</button>
+					<button id="exit-btn" class="btn-secondary">Exit</button>
+				</div>
+				<ul class="result-list" id="summary-list"></ul>
+			</section>
+		</div>
+	</div>
+	<script src="quicklearn.js"></script>
+	<script src="app.js"></script>
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+/* online (phone) version */
+@supports (height: 100dvh) { #app { height: 100dvh; } }
+.web-dialog { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, 0.6); }
+.web-dialog-card { width: 100%; max-width: 380px; background: var(--panel, #2a0b3d); color: var(--text, #fff); border: 1px solid var(--border, rgba(255,255,255,.15)); border-radius: 12px; padding: 1.1rem 1.2rem; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.web-dialog-card p { margin: 0 0 1rem; line-height: 1.45; }
+.web-dialog-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
+@media only screen and (max-width: 900px) {
+	#mapcontainer { height: 42vh; }
+	#sidebar { height: 58vh; padding: 1rem 0.9rem 2rem; }
+	@supports (height: 100dvh) { #mapcontainer { height: 42dvh; } #sidebar { height: 58dvh; } }
+	header h1 { font-size: 1.2rem; }
+	header .subtitle { display: none; }
+	input, select, textarea { font-size: 16px !important; }   /* stops iPhone zooming in on typing */
+	.btn-primary, .btn-secondary, .mc-option, .seg-btn, .tab { min-height: 40px; }
+	.check-row input { width: 20px; height: 20px; }
+	#map-help { display: none; }
+}
+.web-home { display: inline-block; margin: 0 0 0.5rem; color: var(--muted, #c6b3d6); text-decoration: none; font-size: 0.9rem; }
+.web-home:hover { color: var(--text, #fff); }
+/* phone: the app fills exactly the visible part of the screen, keyboard or not (see web.js) */
+@media only screen and (max-width: 900px) {
+	html, body { overflow: hidden; height: 100%; overscroll-behavior: none; }
+	#app { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh) !important; }
+	#app #mapcontainer { height: 42% !important; flex: none; }
+	#app #sidebar { height: 58% !important; flex: none; }
+	.kb-open #app #mapcontainer { height: 55% !important; }
+	.kb-open #app #sidebar { height: 45% !important; padding-top: 0.6rem; }
+	.kb-open header h1, .kb-open header .subtitle, .kb-open .main-tabs, .kb-open .web-home,
+	.kb-open .xfer-open, .kb-open .sync-pill, .kb-open .credit { display: none !important; }
+}
+/* Oscars on a phone: size the title and photos to the picture area so they fit without scrolling */
+@media only screen and (max-width: 900px) {
+	:root { --stage-h: calc(var(--vvh, 100dvh) * 0.42); }
+	:root.kb-open { --stage-h: calc(var(--vvh, 100dvh) * 0.55); }
+	.stage-inner { padding: 0.6rem 0.8rem; }
+	.stage-cer { font-size: 0.8rem; }
+	.stage-cat { font-size: 1.6rem; margin: 0.1rem 0 0.5rem; }
+	.stage-film { font-size: 1.3rem; margin: 0.4rem 0 0.1rem; }
+	.headshots { gap: 0.8rem; }
+	.headshot { height: clamp(70px, calc(var(--stage-h) - 90px), 315px); width: auto; aspect-ratio: 2 / 3; }
+	.headshots figcaption { font-size: 0.85rem; margin-top: 0.3rem; }
+	.cast-label { margin-bottom: 0.35rem; font-size: 0.7rem; }
+	.cast-grid { grid-template-columns: repeat(3, auto); gap: 0.4rem 0.6rem; }
+	.cast-photo { height: clamp(44px, calc((var(--stage-h) - 100px) / 2 - 26px), 175px); width: auto; aspect-ratio: 130 / 175; }
+	.cast-grid figcaption { font-size: 0.68rem; min-height: 0; }
+	.kb-open .stage-cer { display: none; }
+}

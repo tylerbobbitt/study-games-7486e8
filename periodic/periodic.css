@@ -1,0 +1,26 @@
+/* Periodic Table Trainer: the table drawn in #map */
+#map { cursor: default; }
+#map:active { cursor: default; }
+.pt-cell rect { stroke: rgba(0, 0, 0, 0.25); stroke-width: 1; transition: opacity 0.15s; }
+.pt-cell text { pointer-events: none; fill: #160320; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+.pt-num { font-size: 11px; font-weight: 600; opacity: 0.75; }
+.pt-sym { font-size: 21px; font-weight: 700; text-anchor: middle; }
+.pt-name { font-size: 8.5px; text-anchor: middle; opacity: 0.85; }
+.pt-off text { fill: #c6b3d6; }
+.pt-off rect { opacity: 0.7; }
+.pt-q rect { opacity: 0.55; }
+.pt-q.pt-target rect { opacity: 1; stroke: #fff; stroke-width: 3.5; }
+.pt-q.pt-right rect { fill: var(--good) !important; stroke: #fff; stroke-width: 3.5; }
+.pt-q.pt-ans rect { fill: #ffd23d !important; stroke: #fff; stroke-width: 3.5; }
+.pt-q.pt-wrong rect { fill: var(--bad) !important; opacity: 1; stroke: #fff; stroke-width: 2.5; }
+.pt-clickable .pt-cell { cursor: pointer; }
+.pt-clickable .pt-cell:hover rect { opacity: 1; stroke: #fff; stroke-width: 2; }
+.pt-ph rect { fill: none; stroke: rgba(255, 255, 255, 0.25); stroke-dasharray: 3 3; }
+.pt-ph text { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+.pt-big { display: inline-block; font-size: 1.6em; font-weight: 700; color: var(--accent-2); padding: 0 0.15em; line-height: 1; vertical-align: -0.08em; }
+.seg-wrap { flex-wrap: wrap; }
+.seg-wrap .seg-btn { flex: 1 1 auto; }
+.legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; font-size: 0.82rem; color: var(--muted); }
+.lg { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 3px; }
+.lg-learned { background: #3ddc84; } .lg-tried { background: #e3c74f; } .lg-none { background: #3a1752; border: 1px solid var(--border); }
+#test-input.good { border-color: var(--good); } #test-input.bad { border-color: var(--bad); }

@@ -1,0 +1,22 @@
+/* World Cities Trainer additions on top of the capitals style.css */
+.city-dot { fill: #ffd23d; stroke: #160320; stroke-width: 1px; vector-effect: non-scaling-stroke; cursor: pointer; }
+.city-dot.dim { fill: #8a7a98; opacity: 0.5; }
+.city-dot.faint { fill: #cbb8da; opacity: 0.55; cursor: default; }
+.city-dot.good { fill: var(--good); }
+.city-dot.bad { fill: var(--bad); }
+.city-dot.tried { fill: #ffd23d; }
+.city-dot.none { fill: #7d6a8c; opacity: 0.8; }
+.city-dot.pair { fill: var(--accent); }
+.city-dot.level { stroke-width: 0.8px; }
+.city-label { fill: #fff; font-size: 13px; font-weight: 700; paint-order: stroke; stroke: rgba(20, 3, 30, 0.9); stroke-width: 4px; pointer-events: none; }
+.city-label.faint { font-size: 11px; font-weight: 500; fill: #d9c9e6; }
+.target-country { stroke: var(--accent-2); stroke-width: 1.5px; }
+#map.pinning { cursor: crosshair; }
+.seg-wrap .seg-btn { min-width: 6.5rem; }
+#mini-area .seg-btn { flex: 1 1 30%; }
+.credit { margin: 0.2rem 1rem 1rem; font-size: 0.72rem; }
+.stats-group h2 { display: flex; justify-content: space-between; }
+.stats-country { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 0.6rem 1rem 0.2rem; }
+.stats-group .stat-row { display: flex; justify-content: space-between; gap: 0.6rem; font-size: 0.85rem; }
+.stat-bits { font-size: 0.72rem; white-space: nowrap; }
+.learned-mark { color: var(--good); }

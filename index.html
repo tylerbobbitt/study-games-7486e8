@@ -15,8 +15,8 @@
 	<link rel="icon" href="icons/icon-192.png">
 	<script src="web.js"></script>
 	<script src="more.js"></script>
-	<script src="sync.js" data-prefix="capitalsTrainer. oscarsTrainer. chicagoTrainer." data-button="#sync"></script>
-	<script src="transfer.js" data-prefix="capitalsTrainer. oscarsTrainer. chicagoTrainer." data-button="#transfer"></script>
+	<script src="sync.js" data-prefix="capitalsTrainer. oscarsTrainer. chicagoTrainer. presidentsTrainer. sportsTrainer. statesTrainer. parksTrainer. landmarksTrainer. citiesTrainer. elementsTrainer." data-button="#sync"></script>
+	<script src="transfer.js" data-prefix="capitalsTrainer. oscarsTrainer. chicagoTrainer. presidentsTrainer. sportsTrainer. statesTrainer. parksTrainer. landmarksTrainer. citiesTrainer. elementsTrainer." data-button="#transfer"></script>
 	<style>
 		:root { --bg: #20052e; --panel: #2a0b3d; --panel-2: #33124a; --text: #fff; --muted: #c6b3d6; --accent: #8fd6ff; --good: #3ddc84; --bad: #ff6b6b; --border: rgba(255,255,255,.12); }
 		* { box-sizing: border-box; }
@@ -31,6 +31,15 @@
 		.game h2 { margin: 0; font-size: 1.12rem; }
 		.game p { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.9rem; line-height: 1.35; }
 		.game .go { margin-left: auto; color: var(--muted); font-size: 1.3rem; }
+		.more-games { margin-top: 0.4rem; }
+		.more-games summary { list-style: none; cursor: pointer; padding: 0.8rem 1.1rem; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); font-weight: 600; display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; }
+		.more-games summary::-webkit-details-marker { display: none; }
+		.more-games summary::before { content: '▸'; color: var(--muted); transition: transform .15s; }
+		.more-games[open] summary::before { transform: rotate(90deg); }
+		.more-games summary span { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+		.game.small { padding: 0.75rem 1rem; }
+		.game.small .dot { width: 38px; height: 38px; font-size: 1.15rem; }
+		.game.small h2 { font-size: 1rem; }
 		.foot { margin-top: 1.6rem; display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
 		.foot button { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 		.hint { color: var(--muted); font-size: 0.85rem; line-height: 1.4; margin: 0; }
@@ -63,15 +72,28 @@
 			<div><h2>Chicago Streets</h2><p>Name the highlighted streets; Quick Learn for the major ones.</p></div>
 			<span class="go">›</span>
 		</a>
+		<details class="more-games">
+			<summary>More games <span>early versions</span></summary>
+			<a class="game small" href="states/"><span class="dot" style="background:#7ee0b5">🗺️</span><div><h2>US States</h2><p>States, capitals, outlines.</p></div><span class="go">›</span></a>
+			<a class="game small" href="presidents/"><span class="dot" style="background:#c9b8ff">🏛️</span><div><h2>Presidents &amp; VPs</h2><p>Who, when, and their vice presidents.</p></div><span class="go">›</span></a>
+			<a class="game small" href="landmarks/"><span class="dot" style="background:#8fd6ff">⛰️</span><div><h2>World Landmarks</h2><p>Rivers, mountains, deserts, seas and lakes.</p></div><span class="go">›</span></a>
+			<a class="game small" href="cities/"><span class="dot" style="background:#ffb37a">🌆</span><div><h2>World Cities</h2><p>The biggest cities in every country.</p></div><span class="go">›</span></a>
+			<a class="game small" href="sports/"><span class="dot" style="background:#ff8f8f">🏆</span><div><h2>Sports Champions</h2><p>Super Bowl, World Series, NBA, MVPs, stadiums.</p></div><span class="go">›</span></a>
+			<a class="game small" href="parks/"><span class="dot" style="background:#9ad97a">🏞️</span><div><h2>National Parks</h2><p>All 63 US national parks.</p></div><span class="go">›</span></a>
+			<a class="game small" href="periodic/"><span class="dot" style="background:#ffe27a">⚛️</span><div><h2>Periodic Table</h2><p>Symbols, names and where they sit.</p></div><span class="go">›</span></a>
+		</details>
 		<div class="foot">
 			<button id="sync" type="button">Set up sync</button>
-			<button id="transfer" type="button">Transfer progress (all three games)</button>
+			<button id="transfer" type="button">Transfer progress (all games)</button>
 			<p class="hint" id="install-hint" hidden>Tip: in Safari, tap Share → <b>Add to Home Screen</b> to get Study Games as an app. Your progress is also kept safer that way.</p>
 		</div>
 	</main>
 	<script>
 		var standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
 		if (!standalone) document.getElementById('install-hint').hidden = false;
+		var mg = document.querySelector('.more-games');
+		if (localStorage.getItem('studyHome.moreOpen') === '1') mg.open = true;
+		mg.addEventListener('toggle', function () { localStorage.setItem('studyHome.moreOpen', mg.open ? '1' : '0'); });
 		if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 	</script>
 </body>
