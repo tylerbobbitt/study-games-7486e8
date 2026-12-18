@@ -23,15 +23,18 @@
 	#app { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh) !important; }
 	#app #mapcontainer { height: 42% !important; flex: none; }
 	#app #sidebar { height: 58% !important; flex: none; }
-	.kb-open #app #mapcontainer { height: 55% !important; }
-	.kb-open #app #sidebar { height: 45% !important; padding-top: 0.6rem; }
+	.kb-open #app #mapcontainer { height: 38% !important; }
+	.kb-open #app #sidebar { height: 62% !important; padding-top: 0.5rem; }
+	/* photo games (Oscars) keep a bigger picture while typing */
+	.kb-open #app:has(#stage) #mapcontainer { height: 48% !important; }
+	.kb-open #app:has(#stage) #sidebar { height: 52% !important; }
 	.kb-open header h1, .kb-open header .subtitle, .kb-open .main-tabs, .kb-open .web-home,
 	.kb-open .xfer-open, .kb-open .sync-pill, .kb-open .credit { display: none !important; }
 }
 /* Oscars on a phone: size the title and photos to the picture area so they fit without scrolling */
 @media only screen and (max-width: 900px) {
 	:root { --stage-h: calc(var(--vvh, 100dvh) * 0.42); }
-	:root.kb-open { --stage-h: calc(var(--vvh, 100dvh) * 0.55); }
+	:root.kb-open { --stage-h: calc(var(--vvh, 100dvh) * 0.48); }
 	.stage-inner { padding: 0.6rem 0.8rem; }
 	.stage-cer { font-size: 0.8rem; }
 	.stage-cat { font-size: 1.6rem; margin: 0.1rem 0 0.5rem; }
