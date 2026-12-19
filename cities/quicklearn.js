@@ -105,6 +105,33 @@ window.QuickLearn = function (A) {
 			: !h.ty ? 'never typed right yet' : over > 0 ? 'overdue' : '';
 		return { weight, why };
 	}
+	// Smart review over a pool. Items you haven't got right many times yet (all time, in any mode) get a guaranteed
+	// slice of the questions: up to half of them when several are new, so new ones come up a lot but are still
+	// mixed in with ones you know. The boost fades with each right answer and is gone at 10 right.
+	const FRESH_SHARE_EACH = 0.2, FRESH_SHARE_MAX = 0.5;
+	function smartWeights(ids, prog, now, asked, deep) {
+		const info = {};
+		let sumF = 0, freshTot = 0, restTot = 0;
+		ids.forEach(id => {
+			const x = info[id] = smartInfo(id, prog, now, null, deep), p = prog[id] || {};
+			x.right = (p.learnRight || 0) + (p.testRight || 0);
+			x.fresh = Math.pow(Math.max(0, 1 - x.right / 10), 2);   // 1 when never right, ¼ at 5 right, 0 from 10 right
+			sumF += x.fresh;
+			if (x.fresh > 0) freshTot += x.weight; else restTot += x.weight;
+		});
+		const share = Math.min(FRESH_SHARE_MAX, FRESH_SHARE_EACH * sumF);
+		if (sumF > 0 && restTot > 0 && freshTot / (freshTot + restTot) < share) {
+			const target = share / (1 - share) * restTot;
+			ids.forEach(id => {
+				const x = info[id]; if (!x.fresh) return;
+				const w = target * x.fresh / sumF;
+				if (w > x.weight) { x.weight = w; x.why = x.right ? `still new · right ${x.right}×` : 'new · not right yet'; }
+			});
+		}
+		// asked already this session → less likely (new ones fade more slowly so they can come back a few times)
+		ids.forEach(id => { const x = info[id]; x.weight *= Math.pow(x.fresh ? 0.7 : 0.5, (asked && asked[id]) || 0); });
+		return info;
+	}
 	function weightedPick(ids, wfn) {
 		const ws = ids.map(wfn), tot = ws.reduce((a, b) => a + b, 0);
 		let x = Math.random() * tot;
@@ -247,6 +274,7 @@ window.QuickLearn = function (A) {
 		<h2>Session complete</h2>
 		<div class="big-score ql-done-score"></div>
 		<ul class="result-list ql-done-list"></ul>
+		<button class="btn-primary ql-done-mistakes" style="margin-top:0.8rem;width:100%" hidden></button>
 		<div class="mode-actions summary-actions" style="margin-top:0.8rem">
 			<button class="btn-primary ql-done-again">Go again</button>
 			<button class="btn-secondary ql-done-home">Done</button>
@@ -358,7 +386,7 @@ window.QuickLearn = function (A) {
 		$('.ql-go-smartmix').disabled = !ids.length;
 		const why = $('.ql-why'); why.hidden = !ids.length;
 		if (!ids.length) return;
-		const prog = readProg(), now = Date.now(), info = ids.map(id => ({ id, ...smartInfo(id, prog, now) }));
+		const w = smartWeights(ids, readProg(), Date.now()), info = ids.map(id => ({ id, ...w[id] }));
 		const tot = info.reduce((a, b) => a + b.weight, 0);
 		$('.ql-why-list').innerHTML = info.sort((a, b) => b.weight - a.weight).slice(0, 8).map(x =>
 			`<li><span>${esc(A.title(x.id))}${x.why ? ` <span class="muted">· ${esc(x.why)}</span>` : ''}</span><b>${(100 * x.weight / tot).toFixed(x.weight / tot < 0.1 ? 1 : 0)}%</b></li>`).join('');
@@ -389,16 +417,16 @@ window.QuickLearn = function (A) {
 	});
 
 	// ---------- session ----------
-	const PHASES = { new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'] };
+	const PHASES = { practice: ['practice'], new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'] };
 	const PHASE_LABEL = { place: 'Quick check', review: 'Review', study: 'New · see the answers', mc: 'New · multiple choice', fix: 'Try again',
-		offer: 'New · typing?', recall: 'New · type them', mixed: 'Learn + review' };
-	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review' };
+		offer: 'New · typing?', recall: 'New · type them', mixed: 'Learn + review', practice: 'Mistakes practice' };
+	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review', practice: 'Mistakes practice' };
 	let X = null;         // current session
 	let snapshot = null;  // state before the session, for "exit without saving"
 
 	function syncToggles() {
 		A.root.querySelectorAll('[data-toggle]').forEach(cb => { cb.checked = !!st.settings.toggles[cb.dataset.toggle]; });
-		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && isReviewType(X.type));
+		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && (X.practice || isReviewType(X.type)));
 		A.root.querySelectorAll('.ql-toggles-session [data-deep-toggle]').forEach(l => { l.hidden = !(X && X.deep); });
 	}
 	// follow-up keys still to come for the current item (their answers stay hidden on the stage)
@@ -417,7 +445,7 @@ window.QuickLearn = function (A) {
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-toggle]'); if (!cb) return;
 		st.settings.toggles[cb.dataset.toggle] = cb.checked; save(); syncToggles();
-		if (X && isReviewType(X.type)) {
+		if (X && (X.practice || isReviewType(X.type))) {
 			setView(true);
 			// redraw the current card with the new setting, keeping whatever was already answered
 			// a bonus question that was just switched off is skipped
@@ -426,6 +454,22 @@ window.QuickLearn = function (A) {
 			const inp = $('.ql-card .ql-input'); if (inp && !inp.disabled) inp.focus();
 		}
 	});
+	// replay the ones you missed, as many times as it takes; nothing here touches levels, streaks or stats
+	function startPractice(list) {
+		setView(true);
+		snapshot = null;   // "exit without saving" has nothing to undo here
+		X = {
+			type: 'practice', practice: true, deep: false, phase: null, queue: [], cur: null, answered: false,
+			reviews: [], dueAtStart: new Set(), pool: [], drawLeft: 0, drawn: 0, recent: [], asked: {}, styles: null,
+			placement: [], newIds: [], fix: [], list,
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
+			firstTry: {}, done: 0, total: list.length
+		};
+		A.setTabsVisible(false);
+		$('.ql-home').hidden = true; $('.ql-done').hidden = true; $('.ql-session').hidden = false; $('.ql-exit-box').hidden = true;
+		syncToggles();
+		nextPhase();
+	}
 	function startSession(type, deep) {
 		setView(isReviewType(type));
 		snapshot = { st: JSON.stringify(st), progress: A.getProgress() };
@@ -444,7 +488,7 @@ window.QuickLearn = function (A) {
 			pool, drawLeft: nDraw, drawn: 0, recent: [], asked: {},
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
 			placement: fresh.filter(id => A.isLearned(id)), newIds: fresh.filter(id => !A.isLearned(id)), fix: [],
-			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), promoted: [], practiced: [], follow: {} },
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
 			firstTry: {}, done: 0, total: 0
 		};
 		const typeNew = st.settings.typing ? 1 : 0;
@@ -472,6 +516,7 @@ window.QuickLearn = function (A) {
 		return q;
 	}
 	function buildQueue(ph) {
+		if (ph === 'practice') return shuffle(X.list).map(m => ({ id: m.id, kind: 'practice', style: m.style }));
 		if (ph === 'place') return shuffle(X.placement.map(placeItem));
 		if (ph === 'review') return X.drawLeft > 0 ? [drawNext()] : [];
 		if (ph === 'study') return X.newIds.map(id => ({ id, kind: 'study' }));
@@ -489,8 +534,8 @@ window.QuickLearn = function (A) {
 		let ids = X.pool.filter(id => !recent.includes(id)); if (!ids.length) ids = X.pool;
 		let id, why = '';
 		if (isSmart(X.type)) {
-			const prog = readProg(), now = Date.now(), info = {};
-			id = weightedPick(ids, i => (info[i] = smartInfo(i, prog, now, X.asked, X.deep)).weight); why = info[id].why;
+			const info = smartWeights(ids, readProg(), Date.now(), X.asked, X.deep);
+			id = weightedPick(ids, i => info[i].weight); why = info[id].why;
 		} else id = weightedPick(ids, i => (st.items[i].due <= today() ? 3 : 1) * Math.pow(0.5, X.asked[i] || 0));
 		X.recent.push(id); X.asked[id] = (X.asked[id] || 0) + 1;
 		const style = X.styles ? X.styles[X.drawn] : 'type';
@@ -549,6 +594,7 @@ window.QuickLearn = function (A) {
 		const tag = kind === 'follow' ? `<div class="ql-new-badge follow">Bonus · ${esc(X.cur.step.label)}</div>`
 			: kind === 'placement' ? '<div class="ql-new-badge known">You know this one? Quick check</div>'
 			: kind === 'fix' ? '<div class="ql-new-badge fix">Missed earlier — try again</div>'
+			: kind === 'practice' ? '<div class="ql-new-badge fix">Mistakes practice · doesn\'t count</div>'
 			: kind === 'review' ? `<div class="ql-new-badge lvl" style="background:${LEVEL_COLORS[levelOf(id)]}">${lvlLabel(levelOf(id))}${X.dueAtStart.has(id) ? '' : ' · extra practice'}${X.cur.why ? ` · ${esc(X.cur.why)}` : ''}</div>`
 			: (kind === 'mc' || kind === 'recall') && X.type === 'mixed' ? `<div class="ql-new-badge">New${kind === 'recall' ? ' · type it' : ''}</div>` : '';
 		if (style === 'mc') {
@@ -600,7 +646,13 @@ window.QuickLearn = function (A) {
 			save();
 			return showFeedback(ok, missNote || (ok ? 'Bonus point!' : ''));
 		}
+		if (kind === 'practice') {
+			if (!(id in X.firstTry)) { X.firstTry[id] = ok; if (ok) X.stats.reviewRight++; else { X.stats.missed.add(id); X.stats.missStyle[id] = style; } }
+			if (ok) X.done++; else { X.queue.push(X.cur); X.total++; }
+			return showFeedback(ok, missNote || (ok ? 'Got it.' : 'It will come up again.'));
+		}
 		A.record(id, style === 'type' ? 'test' : 'learn', ok);
+		if (!ok && !X.stats.missStyle[id]) X.stats.missStyle[id] = style;
 		let note = missNote || '';
 		const add = s => { note += (note ? ' ' : '') + s; };
 		if (ok) X.done++;
@@ -722,10 +774,28 @@ window.QuickLearn = function (A) {
 		if (await askUser('Undo everything from this session? Levels, streak and My Progress stats go back to how they were before it.')) discard();
 	});
 
+	let lastMistakes = [];
 	function finish() {
 		const s = X.stats;
-		lastType = X.type; lastDeep = X.deep;
 		$('.ql-session').hidden = true; $('.ql-done').hidden = false;
+		// missed ones (in a review, or still missed first try in a practice) can be practised again without counting
+		const canPractice = X.practice || isReviewType(X.type);
+		lastMistakes = canPractice ? [...s.missed].filter(id => s.missStyle[id]).map(id => ({ id, style: s.missStyle[id] })) : [];
+		const mb = $('.ql-done-mistakes');
+		mb.hidden = !lastMistakes.length;
+		mb.innerHTML = `${X.practice ? 'Practice the ones I still missed' : 'Play just my mistakes'} (${lastMistakes.length})<span class="seg-note">doesn't count</span>`;
+		$('.ql-done-discard').hidden = !!X.practice;
+		if (X.practice) {
+			const n = X.list.length;
+			$('.ql-done-score').innerHTML = `${s.reviewRight} / ${n}<small>right first try · practice only, nothing saved to your stats</small>`;
+			$('.ql-done-list').innerHTML = X.list.map(m => `<li class="${s.missed.has(m.id) ? 'wrong' : 'right'}"><span>${esc(A.title(m.id))}</span><span class="res">${esc(A.answerText(m.id))}</span></li>`).join('');
+			$('.ql-done-again').hidden = true;
+			X = null;
+			A.renderHome(levelOf, new Set(upNext(st.settings.newPerDay)), { LEVEL_COLORS, UP_NEXT_COLOR, MAX });
+			A.setTabsVisible(false);
+			return;
+		}
+		lastType = X.type; lastDeep = X.deep;
 		const bits = [];
 		if (s.reviewed) bits.push(`${s.reviewRight} / ${s.reviewed} reviews right`);
 		if (s.typed.length) bits.push(`${s.typed.length} typed`);
@@ -750,6 +820,7 @@ window.QuickLearn = function (A) {
 		A.setTabsVisible(false);
 	}
 	$('.ql-done-again').addEventListener('click', () => startSession(lastType, lastDeep));
+	$('.ql-done-mistakes').addEventListener('click', () => { if (lastMistakes.length) startPractice(lastMistakes); });
 	$('.ql-done-home').addEventListener('click', () => { snapshot = null; renderHome(); });
 	$('.ql-go-new').addEventListener('click', () => startSession('new'));
 	$('.ql-go-mixed').addEventListener('click', () => startSession('mixed'));

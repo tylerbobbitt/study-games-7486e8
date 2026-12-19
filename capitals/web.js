@@ -19,6 +19,22 @@
 		box.querySelector('[data-v="1"]').focus();
 	});
 
+	// ---------- no autocorrect in answer boxes ----------
+	// iPhone "fixes" names (Kidman → Kidnap). Turn off autocorrect, auto-capitals and spell check on every text box,
+	// including ones the games add later.
+	const noFix = el => {
+		if (!(el instanceof HTMLInputElement) || (el.type !== 'text' && el.type !== 'search') || el.dataset.noFix) return;
+		el.dataset.noFix = '1';
+		el.setAttribute('autocorrect', 'off'); el.setAttribute('autocapitalize', 'off');
+		el.setAttribute('autocomplete', 'off'); el.spellcheck = false;
+	};
+	const noFixAll = root => { if (root.querySelectorAll) { noFix(root); root.querySelectorAll('input').forEach(noFix); } };
+	const startNoFix = () => {
+		noFixAll(document.body);
+		new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(noFixAll))).observe(document.body, { childList: true, subtree: true });
+	};
+	if (document.body) startNoFix(); else document.addEventListener('DOMContentLoaded', startNoFix);
+
 	// ---------- keep the keyboard up between typed questions ----------
 	// A phone only opens its keyboard when a text box is focused during a tap or key press, and it closes it as soon
 	// as the box is disabled (after you answer) or the page focuses the Next button. So while you're typing answers,
