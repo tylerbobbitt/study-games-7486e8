@@ -33,7 +33,7 @@ window.QuickLearn = function (A) {
 	st.items = st.items || {};
 	st.days = st.days || {};
 	st.hist = st.hist || {};   // per item: lr / lw = last right / wrong (ms), ty = last typed right, h = recent results '1'/'0'
-	st.settings = Object.assign({ newPerDay: 5, typing: true, reviewLevel: 0, typeCount: 20, smartCount: 20, smartMixCount: 20, deepCount: 20, groups: {}, path: JSON.parse(JSON.stringify(A.defaultPath)) }, st.settings || {});
+	st.settings = Object.assign({ newPerDay: 5, typing: true, reviewLevel: 0, typeCount: 20, smartCount: 20, smartMixCount: 20, hardCount: 20, deepCount: 20, groups: {}, path: JSON.parse(JSON.stringify(A.defaultPath)) }, st.settings || {});
 	if (!st.settings.reviewAllV) { st.settings.reviewLevel = 0; st.settings.reviewAllV = 1; }   // review-only now defaults to all levels
 	// optional display toggles for review sessions (Review only, Type review), e.g. Oscars: show photos / the film
 	const TOGGLES = A.reviewToggles || [];
@@ -43,8 +43,8 @@ window.QuickLearn = function (A) {
 		return list.length ? `<div class="ql-toggles ${cls}">${list.map(t =>
 		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
 	const DEEP = A.deep || null;
-	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix';
-	const isSmart = type => type === 'smart' || type === 'smartmix';
+	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix' || type === 'hard';
+	const isSmart = type => type === 'smart' || type === 'smartmix' || type === 'hard';
 	const setView = on => { if (A.setView) A.setView(on ? Object.assign({}, st.settings.toggles) : null); };
 	st.settings.path.opts = Object.assign({}, A.defaultPath.opts, st.settings.path.opts || {});
 	const save = () => localStorage.setItem(A.storageKey, JSON.stringify(st));
@@ -207,6 +207,14 @@ window.QuickLearn = function (A) {
 					<p class="ql-mode-desc ql-desc-smartmix"></p>
 					<button class="btn-primary ql-go-smartmix">Start smart review &rarr;</button>
 				</div>
+				${A.hardReview ? `<div class="ql-mode">
+					<div class="ql-mode-head"><b>Hard type review</b><span class="ql-mode-tag smart">typed · newest + toughest only</span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg ql-hardcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
+					<p class="ql-mode-desc ql-desc-hard"></p>
+					<details class="ql-hard-why"><summary>What's in it</summary><ol class="ql-hard-list"></ol></details>
+					<button class="btn-primary ql-go-hard">Start hard typing &rarr;</button>
+				</div>` : ''}
 				${GROUPS ? `<div class="ql-mode ql-group-card"><div class="sub-label" style="margin-top:0">${esc(GROUPS.label)} in reviews</div><div class="ql-groups"></div><p class="hint" style="margin:0.3rem 0 0">All the reviews only ask the ticked ones.</p></div>` : ''}
 				${TOGGLES.some(t => !t.deep) ? `<div class="ql-mode ql-toggle-card"><div class="sub-label" style="margin-top:0">For all the reviews</div>${togglesHTML('ql-toggles-home', 'main')}<p class="hint" style="margin:0.3rem 0 0">You can flip these during a review too.</p></div>` : ''}
 			</div>
@@ -316,7 +324,7 @@ window.QuickLearn = function (A) {
 		renderGroups();
 		renderReviewPick();
 		renderTypePick();
-		renderSmartPick();
+		renderSmartPick(); renderHardPick();
 		renderDeepPick();
 
 		const p = st.settings.path;
@@ -391,6 +399,34 @@ window.QuickLearn = function (A) {
 		$('.ql-why-list').innerHTML = info.sort((a, b) => b.weight - a.weight).slice(0, 8).map(x =>
 			`<li><span>${esc(A.title(x.id))}${x.why ? ` <span class="muted">· ${esc(x.why)}</span>` : ''}</span><b>${(100 * x.weight / tot).toFixed(x.weight / tot < 0.1 ? 1 : 0)}%</b></li>`).join('');
 	}
+	// Hard type review: only the ones you learned in the last week and the ones you find hardest
+	// (missed recently, missed a lot, never typed right…), everything typed, nothing easy mixed in
+	const HARD_RECENT_DAYS = 7, HARD_RECENT_MAX = 12;
+	function hardPool() {
+		const ids = reviewable(0);
+		if (ids.length <= 12) return { ids, recent: ids.filter(id => (st.items[id].intro || 0) >= today() - HARD_RECENT_DAYS), hard: ids };
+		const prog = readProg(), now = Date.now();
+		const recent = ids.filter(id => (st.items[id].intro || 0) >= today() - HARD_RECENT_DAYS)
+			.sort((a, b) => (st.items[b].intro || 0) - (st.items[a].intro || 0) || (st.items[b].last || 0) - (st.items[a].last || 0)).slice(0, HARD_RECENT_MAX);
+		const nHard = Math.min(40, Math.max(10, Math.ceil(ids.length * 0.15)));
+		const score = {}; ids.forEach(id => { score[id] = smartInfo(id, prog, now).weight; });
+		const hard = ids.filter(id => !recent.includes(id)).sort((a, b) => score[b] - score[a]).slice(0, nHard);
+		return { ids: recent.concat(hard), recent, hard };
+	}
+	function renderHardPick() {
+		if (!A.hardReview) return;
+		const { ids, recent } = hardPool();
+		$('.ql-hardcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.hardCount));
+		$('.ql-desc-hard').textContent = ids.length
+			? `${st.settings.hardCount} typed questions from just ${ids.length}: ${recent.length} learned in the last week and ${ids.length - recent.length} you find hardest. The ones you miss come back more.`
+			: 'Learn some first — this only asks ones you have started.';
+		$('.ql-go-hard').disabled = !ids.length;
+		const prog = readProg(), now = Date.now();
+		$('.ql-hard-list').innerHTML = ids.map(id => {
+			const why = recent.includes(id) ? 'new this week' : (smartInfo(id, prog, now).why || 'tough one');
+			return `<li><span>${esc(A.title(id))} <span class="muted">· ${esc(why)}</span></span></li>`;
+		}).join('');
+	}
 	const deepPool = () => (DEEP ? reviewable(0).filter(DEEP.filter) : []);
 	function renderDeepPick() {
 		if (!DEEP) return;
@@ -401,10 +437,11 @@ window.QuickLearn = function (A) {
 	}
 	$('.ql-smartmixcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.smartMixCount = +b.dataset.val; save(); renderSmartPick(); });
 	if (DEEP) $('.ql-deepcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.deepCount = +b.dataset.val; save(); renderDeepPick(); });
+	if (A.hardReview) $('.ql-hardcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.hardCount = +b.dataset.val; save(); renderHardPick(); });
 	$('.ql-smartcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.smartCount = +b.dataset.val; save(); renderSmartPick(); });
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-group]'); if (!cb) return;
-		st.settings.groups[cb.dataset.group] = cb.checked; save(); renderGroups(); renderReviewPick(); renderTypePick(); renderSmartPick(); renderDeepPick();
+		st.settings.groups[cb.dataset.group] = cb.checked; save(); renderGroups(); renderReviewPick(); renderTypePick(); renderSmartPick(); renderHardPick(); renderDeepPick();
 	});
 	$('.ql-typecount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.typeCount = +b.dataset.val; save(); renderTypePick(); });
 	$('.ql-level-slider').addEventListener('input', e => { st.settings.reviewLevel = +e.target.value; save(); renderReviewPick(); });
@@ -417,10 +454,10 @@ window.QuickLearn = function (A) {
 	});
 
 	// ---------- session ----------
-	const PHASES = { practice: ['practice'], new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'] };
+	const PHASES = { practice: ['practice'], new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'], hard: ['review'] };
 	const PHASE_LABEL = { place: 'Quick check', review: 'Review', study: 'New · see the answers', mc: 'New · multiple choice', fix: 'Try again',
 		offer: 'New · typing?', recall: 'New · type them', mixed: 'Learn + review', practice: 'Mistakes practice' };
-	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review', practice: 'Mistakes practice' };
+	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review', hard: 'Hard type review', practice: 'Mistakes practice' };
 	let X = null;         // current session
 	let snapshot = null;  // state before the session, for "exit without saving"
 
@@ -479,9 +516,9 @@ window.QuickLearn = function (A) {
 		if (type === 'mixed') { fresh = upNext(N); reviews = pickReviews(N * REVIEW_PER_NEW); }
 		// review sessions draw one question at a time, with replacement, from this pool
 		deep = !!(deep && DEEP);
-		const pool = deep ? deepPool() : type === 'review' ? reviewable(st.settings.reviewLevel) : isReviewType(type) ? reviewable(0) : [];
+		const pool = deep ? deepPool() : type === 'hard' ? hardPool().ids : type === 'review' ? reviewable(st.settings.reviewLevel) : isReviewType(type) ? reviewable(0) : [];
 		const nDraw = deep ? st.settings.deepCount : type === 'review' ? reviewCount(pool.length) : type === 'typereview' ? (st.settings.typeCount || pool.length)
-			: type === 'smart' ? st.settings.smartCount : type === 'smartmix' ? st.settings.smartMixCount : 0;
+			: type === 'smart' ? st.settings.smartCount : type === 'hard' ? st.settings.hardCount : type === 'smartmix' ? st.settings.smartMixCount : 0;
 		X = {
 			type, deep, phase: null, queue: [], cur: null, answered: false, wantTyping: false,
 			reviews: shuffle(reviews), dueAtStart: new Set(reviews.concat(pool).filter(id => st.items[id].due <= t)),
@@ -828,6 +865,7 @@ window.QuickLearn = function (A) {
 	$('.ql-go-type').addEventListener('click', () => startSession('typereview'));
 	$('.ql-go-smart').addEventListener('click', () => startSession('smart'));
 	$('.ql-go-smartmix').addEventListener('click', () => startSession('smartmix'));
+	if (A.hardReview) $('.ql-go-hard').addEventListener('click', () => startSession('hard'));
 	A.root.querySelectorAll('.ql-go-deep').forEach(b => b.addEventListener('click', () => startSession(b.dataset.type, true)));
 
 	return {
