@@ -44,6 +44,7 @@ window.QuickLearn = function (A) {
 		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
 	const DEEP = A.deep || null;
 	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix' || type === 'hard';
+	const HARD = A.hardReview !== false;   // Hard type review card (on unless an app turns it off)
 	const isSmart = type => type === 'smart' || type === 'smartmix' || type === 'hard';
 	const setView = on => { if (A.setView) A.setView(on ? Object.assign({}, st.settings.toggles) : null); };
 	st.settings.path.opts = Object.assign({}, A.defaultPath.opts, st.settings.path.opts || {});
@@ -207,7 +208,7 @@ window.QuickLearn = function (A) {
 					<p class="ql-mode-desc ql-desc-smartmix"></p>
 					<button class="btn-primary ql-go-smartmix">Start smart review &rarr;</button>
 				</div>
-				${A.hardReview ? `<div class="ql-mode">
+				${HARD ? `<div class="ql-mode">
 					<div class="ql-mode-head"><b>Hard type review</b><span class="ql-mode-tag smart">typed · newest + toughest only</span></div>
 					<div class="sub-label">Questions</div>
 					<div class="seg ql-hardcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
@@ -414,7 +415,7 @@ window.QuickLearn = function (A) {
 		return { ids: recent.concat(hard), recent, hard };
 	}
 	function renderHardPick() {
-		if (!A.hardReview) return;
+		if (!HARD) return;
 		const { ids, recent } = hardPool();
 		$('.ql-hardcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.hardCount));
 		$('.ql-desc-hard').textContent = ids.length
@@ -437,7 +438,7 @@ window.QuickLearn = function (A) {
 	}
 	$('.ql-smartmixcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.smartMixCount = +b.dataset.val; save(); renderSmartPick(); });
 	if (DEEP) $('.ql-deepcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.deepCount = +b.dataset.val; save(); renderDeepPick(); });
-	if (A.hardReview) $('.ql-hardcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.hardCount = +b.dataset.val; save(); renderHardPick(); });
+	if (HARD) $('.ql-hardcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.hardCount = +b.dataset.val; save(); renderHardPick(); });
 	$('.ql-smartcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.smartCount = +b.dataset.val; save(); renderSmartPick(); });
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-group]'); if (!cb) return;
@@ -865,7 +866,7 @@ window.QuickLearn = function (A) {
 	$('.ql-go-type').addEventListener('click', () => startSession('typereview'));
 	$('.ql-go-smart').addEventListener('click', () => startSession('smart'));
 	$('.ql-go-smartmix').addEventListener('click', () => startSession('smartmix'));
-	if (A.hardReview) $('.ql-go-hard').addEventListener('click', () => startSession('hard'));
+	if (HARD) $('.ql-go-hard').addEventListener('click', () => startSession('hard'));
 	A.root.querySelectorAll('.ql-go-deep').forEach(b => b.addEventListener('click', () => startSession(b.dataset.type, true)));
 
 	return {

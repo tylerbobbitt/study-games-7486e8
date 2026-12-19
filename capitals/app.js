@@ -750,7 +750,6 @@
 	const QL = window.QuickLearn({
 		root: $('#step-ql'),
 		storageKey: 'capitalsTrainer.quicklearn.v1',
-		hardReview: true,   // Hard type review (trying it out here first)
 		allIds: PLAYABLE.map(c => c.id),
 		exists: id => !!(byId[id] && byId[id].playable),
 		paths: [
