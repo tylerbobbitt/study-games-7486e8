@@ -1,6 +1,6 @@
 /* Study Games offline helper. Everything comes from the network when there is one (so an update
    never mixes old and new files) and from the copy saved on this device when there isn't. */
-const CACHE = 'study-games-62cdadf8a8';
+const CACHE = 'study-games-19fd020035';
 self.addEventListener('install', e => {
 	e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icons/icon-180.png'])).then(() => self.skipWaiting()));
 });

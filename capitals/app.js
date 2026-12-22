@@ -856,11 +856,14 @@
 	$('#mini-neighbors').addEventListener('change', e => { MS.neighbors = e.target.checked; saveMS(); });
 	$('#mini-learned').addEventListener('change', e => { MS.learnedOnly = e.target.checked; saveMS(); renderMiniHome(); });
 
+	// phone, flag game: the blank world map steps aside so the whole flag fits; it's back once you answer
+	const flagOnly = on => $('#app').classList.toggle('flag-only', on);
 	function miniView(v) {
 		M.view = v;
 		$('#mini-home').hidden = v !== 'home'; $('#mini-play').hidden = v !== 'play'; $('#mini-done').hidden = v !== 'done';
 		$('#main-tabs').hidden = v !== 'home';
 		$('#map').classList.toggle('mini-pinning', v === 'play' && M.game === 'pin');
+		if (v !== 'play') flagOnly(false);
 	}
 	function openMini() {
 		show('mini');
@@ -884,6 +887,8 @@
 		$('#mini-progress').textContent = `Question ${M.idx + 1} of ${n}`;
 		$('#mini-score').textContent = `${M.results.filter(r => r.correct).length} correct`;
 		$('#mini-bar').style.width = (100 * M.idx / n) + '%';
+		flagOnly(M.game === 'flag');
+		if (M.game === 'flag') $('#sidebar').scrollTop = 0;
 		const fl = $('#mini-flag'); fl.hidden = M.game !== 'flag'; fl.className = 'mini-flag'; fl.innerHTML = M.game === 'flag' ? flagImg(c.id, 'mini-flag-img') : '';
 		$('#mini-prompt').innerHTML = M.game === 'outline' ? 'Which country is <strong>this</strong>?'
 			: M.game === 'flag' ? 'Whose flag is <strong>this</strong>?'
@@ -1016,7 +1021,7 @@
 			: `<span class="answer">${esc(c.name)}</span>${M.game === 'flag' ? '' : `<span class="answer-country"> · capital ${esc(c.capital)}</span>`}`;
 		fb.innerHTML = (correct ? `✓ Correct — ${ans}` : `✗ It's ${ans}`) + (note ? `<span class="note">${note}</span>` : '');
 		$('#mini-score').textContent = `${M.results.filter(r => r.correct).length} correct`;
-		if (M.game === 'flag') $('#mini-flag').classList.add('small');
+		if (M.game === 'flag') { $('#mini-flag').classList.add('small'); flagOnly(false); renderWorldPlain(); currentRender = renderMini; }
 		$('#mini-pin-idk').disabled = true;
 		const last = M.idx === M.queue.length - 1, nb = $('#mini-next');
 		nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';

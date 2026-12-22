@@ -72,3 +72,6 @@
 .cat-swatch { display: inline-block; width: 0.55rem; height: 0.9rem; border-radius: 2px; margin-right: 0.15rem; vertical-align: -2px; }
 .stage-film-hint { text-align: center; color: var(--muted); font-size: 1rem; margin: -0.2rem 0 0.8rem; }
 .stage-film-hint i { color: var(--accent-2); }
+
+.stage-by { color: var(--muted); font-size: 1rem; }
+.stage-by i { color: var(--accent-2); }

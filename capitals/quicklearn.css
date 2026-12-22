@@ -84,3 +84,7 @@ details.more[open] .more-sum { visibility: hidden; }
 .ql-deep .ql-toggle-card { margin-bottom: 0.4rem; }
 .ql-new-badge.follow { background: #e8c35a; color: #111; }
 .ql-toggles-session label[hidden] { display: none; }
+
+.ql-extra { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.7rem 0 0.8rem; font-size: 0.88rem; line-height: 1.35; cursor: pointer; }
+.ql-extra input { margin-top: 0.15rem; flex: none; }
+.ql-new-wrap[hidden] { display: none; }

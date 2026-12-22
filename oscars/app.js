@@ -3,19 +3,26 @@
 	'use strict';
 
 	// ---------- data ----------
-	const CATS = ['picture', 'actor', 'actress', 'supActor', 'supActress'];
-	const CAT_NAME = { picture: 'Best Picture', actor: 'Best Actor', actress: 'Best Actress', supActor: 'Best Supporting Actor', supActress: 'Best Supporting Actress' };
-	const CAT_COLOR = { picture: '#e8c35a', actor: '#5b8def', actress: '#e2609b', supActor: '#4fc48a', supActress: '#b07cf0' };
-	const CAT_SHORT = { picture: 'Picture', actor: 'Actor', actress: 'Actress', supActor: 'Sup. Actor', supActress: 'Sup. Actress' };
-	const Q = window.OSCAR_DATA.map(q => ({ ...q, winners: q.noms.filter(n => n.win) }));
-	const byId = Object.fromEntries(Q.map(q => [q.id, q]));
+	// Director and the two screenplay awards are optional (checkbox in Quick Learn). CATS and Q hold whatever is
+	// switched on right now and are changed in place by setExtras(); byId and saved progress always cover everything.
+	const CORE = ['picture', 'actor', 'actress', 'supActor', 'supActress'], EXTRA = ['director', 'origScreen', 'adaptScreen'];
+	const CATS = CORE.slice();
+	const CAT_NAME = { picture: 'Best Picture', actor: 'Best Actor', actress: 'Best Actress', supActor: 'Best Supporting Actor', supActress: 'Best Supporting Actress',
+		director: 'Best Director', origScreen: 'Best Original Screenplay', adaptScreen: 'Best Adapted Screenplay' };
+	const CAT_COLOR = { picture: '#e8c35a', actor: '#5b8def', actress: '#e2609b', supActor: '#4fc48a', supActress: '#b07cf0', director: '#ff8a5c', origScreen: '#5cd0d6', adaptScreen: '#c9d65c' };
+	const CAT_SHORT = { picture: 'Picture', actor: 'Actor', actress: 'Actress', supActor: 'Sup. Actor', supActress: 'Sup. Actress', director: 'Director', origScreen: 'Orig. Script', adaptScreen: 'Adap. Script' };
+	const ALLQ = window.OSCAR_DATA.map(q => ({ ...q, winners: q.noms.filter(n => n.win) }));
+	const Q = ALLQ.filter(q => CORE.includes(q.cat));
+	const byId = Object.fromEntries(ALLQ.map(q => [q.id, q]));
 	const PHOTOS = window.OSCAR_PHOTOS || { people: {}, casts: {} };
 	const YEARS = [...new Set(Q.map(q => q.year))].sort((a, b) => a - b);
 	const MIN_Y = YEARS[0], MAX_Y = YEARS[YEARS.length - 1];
-	const isActing = q => q.cat !== 'picture';
+	const isActing = q => !!q.cat.match(/^(actor|actress|supActor|supActress)$/);
+	const isPerson = q => isActing(q) || q.cat === 'director';   // the answer is a name; otherwise it's a film
 	const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
 	const filmsOf = n => n.film.join(' / ');
-	const winnerText = q => q.winners.map(n => isActing(q) ? `${n.name} (${filmsOf(n)})` : filmsOf(n)).join(' & ');
+	const winnerText = q => q.winners.map(n => isPerson(q) ? `${n.name} (${filmsOf(n)})` : filmsOf(n) + (n.writers && n.writers.length ? ` (${n.writers.join(', ')})` : '')).join(' & ');
+	const askWhat = q => `${isPerson(q) ? 'Who' : 'Which film'} won <strong>${CAT_NAME[q.cat]}</strong>`;
 	const qTitle = q => `${q.year} · ${CAT_NAME[q.cat]}`;
 
 	// ---------- progress ----------
@@ -81,8 +88,9 @@
 		if (forms.includes(g)) return { ok: true };
 		return { ok: false, close: forms.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
 	}
+	const TEAM_FORMS = { '80-director': ['coenbrothers', 'thecoenbrothers', 'coens', 'thecoens'], '95-director': ['daniels', 'thedaniels'] };
 	const checkPerson = (q, input) => {
-		const forms = q.winners.flatMap(n => nameForms(n.name));
+		const forms = q.winners.flatMap(n => [n.name, ...(n.names || [])].flatMap(nameForms)).concat(TEAM_FORMS[q.id] || []);
 		return matchForms(forms, input);
 	};
 	// a character's name: the whole thing, or any run of its words without titles ("Lecter", "Hannibal Lecter" for Dr. Hannibal Lecter)
@@ -116,7 +124,7 @@
 	const tooltip = $('#map-tooltip');
 	let currentRender = null;
 	const DECADES = d3.range(Math.floor(MIN_Y / 10) * 10, MAX_Y + 1, 10);
-	const qsByYear = d3.group(Q, q => q.year);
+	const qsByYear = d3.group(ALLQ, q => q.year);
 
 	function areaSize() { const r = $('#mapcontainer').getBoundingClientRect(); return [Math.max(r.width, 300), Math.max(r.height, 300)]; }
 	function showTip(ev, html) {
@@ -127,7 +135,7 @@
 	}
 	const hideTip = () => { tooltip.hidden = true; };
 
-	/* draws decades as rows, years as columns; each year cell holds 5 stripes (one per category).
+	/* draws decades as rows, years as columns; each year cell holds one stripe per category.
 	   opts.fill(q) -> color, opts.cellClass(year), opts.onYearDown/Enter, opts.onStripeClick, opts.tip(q) */
 	function drawGrid(opts) {
 		const [w, h] = areaSize();
@@ -146,9 +154,9 @@
 		const lg = svg.append('g').attr('transform', `translate(${left},${18})`);
 		lg.append('text').attr('class', 'grid-axis').attr('x', 0).attr('y', 10).text('Stripes in each year:');
 		CATS.forEach((c, i) => {
-			const x = 130 + i * 92;
-			lg.append('rect').attr('x', x).attr('y', 0).attr('width', 8).attr('height', 12).attr('rx', 2).attr('fill', CAT_COLOR[c]);
-			lg.append('text').attr('class', 'grid-axis').attr('x', x + 13).attr('y', 10).text((i + 1) + ' ' + CAT_SHORT[c]);
+			const x = 130 + (i % 5) * 92, y = i < 5 ? 0 : 15;
+			lg.append('rect').attr('x', x).attr('y', y).attr('width', 8).attr('height', 12).attr('rx', 2).attr('fill', CAT_COLOR[c]);
+			lg.append('text').attr('class', 'grid-axis').attr('x', x + 13).attr('y', y + 10).text((i + 1) + ' ' + CAT_SHORT[c]);
 		});
 
 		const pad = 3, labelH = 14;
@@ -163,7 +171,7 @@
 				cell.append('text').attr('class', 'year-label').attr('x', 5).attr('y', 12).text(year);
 				const qs = qsByYear.get(year) || [];
 				const cers = [...new Set(qs.map(q => q.cer))].sort((a, b) => a - b);
-				const sw = (cw - 2 * pad - 2) / 5, stripeTop = labelH + 1, stripeH = (ch - stripeTop - pad - 1) / Math.max(cers.length, 1);
+				const sw = (cw - 2 * pad - 2) / CATS.length, stripeTop = labelH + 1, stripeH = (ch - stripeTop - pad - 1) / Math.max(cers.length, 1);
 				if (!cers.length) cell.append('text').attr('class', 'year-none').attr('x', cw / 2).attr('y', ch / 2 + 8).attr('text-anchor', 'middle').text('no ceremony');
 				cers.forEach((cer, k) => {
 					CATS.forEach((cat, i) => {
@@ -266,9 +274,9 @@
 	});
 
 	const catBox = $('#cat-checks');
-	CATS.forEach(c => {
+	const renderCatChecks = () => { catBox.innerHTML = ''; CATS.forEach(c => {
 		const l = document.createElement('label'); l.className = 'check-row cat-check';
-		l.innerHTML = `<input type="checkbox" value="${c}" checked /> <span class="cat-swatch" style="background:${CAT_COLOR[c]}"></span>${CAT_NAME[c]}`;
+		l.innerHTML = `<input type="checkbox" value="${c}" ${S.cats.has(c) ? 'checked' : ''} /> <span class="cat-swatch" style="background:${CAT_COLOR[c]}"></span>${CAT_NAME[c]}`;
 		l.querySelector('input').addEventListener('change', e => {
 			e.target.checked ? S.cats.add(c) : S.cats.delete(c);
 			// the checkbox is the master switch: it overrides any stripe clicks in this category
@@ -276,7 +284,15 @@
 			renderSetupGrid(); updateSetup();
 		});
 		catBox.appendChild(l);
-	});
+	}); };
+	renderCatChecks();
+	function setExtras(on) {
+		if (on === CATS.length > CORE.length) return;
+		CATS.splice(0, CATS.length, ...CORE, ...(on ? EXTRA : []));
+		Q.splice(0, Q.length, ...ALLQ.filter(q => CATS.includes(q.cat)));
+		EXTRA.forEach(c => { if (on) S.cats.add(c); else S.cats.delete(c); });
+		renderCatChecks(); updateSetup(); updateProgress();
+	}
 	bindSeg('count', v => { S.count = v; updateSetup(); });
 	bindSeg('pool', v => { S.pool = v; renderSetupGrid(); updateSetup(); });
 	bindSeg('order', v => { S.order = v; });
@@ -359,14 +375,13 @@
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
 		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / S.queue.length) + '%';
-		const what = isActing(q) ? `Who won <strong>${CAT_NAME[q.cat]}</strong>` : `Which film won <strong>Best Picture</strong>`;
-		$('#play-prompt').innerHTML = `${what} at the <strong>${q.year}</strong> Oscars?${wantFilm(q) ? ' <span class="muted">And for which film?</span>' : ''}`;
+		$('#play-prompt').innerHTML = `${askWhat(q)} at the <strong>${q.year}</strong> Oscars?${wantFilm(q) ? ' <span class="muted">And for which film?</span>' : ''}`;
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
 		$('#next-btn').hidden = true;
 		if (S.mode === 'learn') { renderOptions(q); $('#key-hint').textContent = 'Keys: number keys to answer, Enter for next.'; }
 		else {
 			const inp = $('#test-input'), fin = $('#film-input');
-			inp.placeholder = isActing(q) ? 'Type the winner (last name is fine)' : 'Type the film';
+			inp.placeholder = isPerson(q) ? 'Type the winner (last name is fine)' : 'Type the film';
 			[inp, fin].forEach(x => { x.value = ''; x.disabled = false; x.className = ''; });
 			$('#film-row').hidden = !wantFilm(q);
 			$('#test-submit').disabled = false; $('#test-giveup').disabled = false;
@@ -382,7 +397,7 @@
 		let opts;
 		if (S.mcStep === 0) {
 			const others = shuffle(q.noms.filter(n => !n.win)).slice(0, Math.max(0, 5 - q.winners.length));
-			opts = shuffle([...q.winners, ...others]).map(n => ({ key: isActing(q) ? n.name : filmsOf(n), label: isActing(q) ? n.name : filmsOf(n), ok: n.win }));
+			opts = shuffle([...q.winners, ...others]).map(n => ({ key: isPerson(q) ? n.name : filmsOf(n), label: isPerson(q) ? n.name : filmsOf(n), ok: n.win }));
 			$('#mc-step-label').textContent = wantFilm(q) ? 'Step 1 of 2 · the winner' : '';
 		} else {
 			// step 2: which film — choose among the films of this category's nominees
@@ -427,7 +442,7 @@
 		const val = inp.value.trim(), fval = fin.value.trim();
 		if (!giveUp && !val) { inp.focus(); return; }
 		if (!giveUp && wantFilm(q) && !fval) { fin.focus(); return; }
-		const r1 = giveUp ? { ok: false } : (isActing(q) ? checkPerson(q, val) : checkFilm(q, val));
+		const r1 = giveUp ? { ok: false } : (isPerson(q) ? checkPerson(q, val) : checkFilm(q, val));
 		const r2 = wantFilm(q) ? (giveUp ? { ok: false } : checkFilm(q, fval)) : { ok: true };
 		[inp, fin].forEach(x => { x.disabled = true; });
 		$('#test-submit').disabled = true; $('#test-giveup').disabled = true;
@@ -435,7 +450,7 @@
 		if (wantFilm(q)) fin.className = r2.ok ? 'good' : 'bad';
 		const notes = [];
 		if (!giveUp) {
-			if (!r1.ok) notes.push(r1.close ? `So close on the ${isActing(q) ? 'name' : 'title'} — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`);
+			if (!r1.ok) notes.push(r1.close ? `So close on the ${isPerson(q) ? 'name' : 'title'} — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`);
 			if (wantFilm(q) && !r2.ok) notes.push(r2.close ? `Film was close — check the spelling (“${esc(fval)}”).` : `Film: you typed “${esc(fval)}”.`);
 			if (r1.ok && wantFilm(q) && !r2.ok) notes.unshift('Right winner, wrong film.');
 		}
@@ -495,27 +510,28 @@
 		return parts.join('<br>') || '&nbsp;';
 	}
 	let QLview = null;   // set by Quick Learn's Review only / Type review toggles: { photos, film }
-	const filmHint = q => isActing(q) && QLview && QLview.film ? q.winners.map(n => filmsOf(n)).join(' / ') : '';
+	const filmHint = q => isPerson(q) && QLview && QLview.film ? q.winners.map(n => filmsOf(n)).join(' / ') : '';
 	function renderStage() {
 		currentRender = null;
 		const q = byId[S.queue[S.idx]];
 		const easy = QLview ? !!QLview.photos : S.difficulty === 'easy', revealed = S.answered;
 		const hide = (QLview && S.qlHide) || new Set();   // Quick Learn follow-ups still to answer
 		let photos = '';
-		if (isActing(q)) {
+		const headshots = isActing(q) || (isPerson(q) && q.winners.some(n => PHOTOS.people[n.pid]));   // most directors have no photo
+		if (headshots) {
 			if (easy || revealed) {
 				const roleOf = n => (n.role || []).join(' / ');
 				photos = `<div class="headshots">${q.winners.map(n => `<figure>${photoImg(PHOTOS.people[n.pid], revealed ? n.name : 'Winner', 'headshot')}
 					${revealed ? `<figcaption><b>${esc(n.name)}</b>${roleOf(n) && !hide.has('askRole') ? ` <span class="as">as ${esc(roleOf(n))}</span>` : ''}${hide.has('askFilm') ? '' : `<br><i>${esc(filmsOf(n))}</i>`}</figcaption>`
 						: (S.hintRoles && roleOf(n) ? `<figcaption><span class="as">as</span> <b>${esc(roleOf(n))}</b></figcaption>` : '')}</figure>`).join('')}</div>`;
 			}
-		} else if (easy || revealed) {
+		} else if (!isPerson(q) && (easy || revealed)) {
 			const w = q.winners[0], cast = (w && PHOTOS.casts[w.fid[0]]) || [];
 			photos = cast.length ? `<div class="cast-label">${revealed ? 'Top-billed cast' : 'Top-billed cast of the winning film'}</div><div class="cast-grid">${cast.map(c => `<figure>${photoImg(c.file, revealed ? c.name : 'Cast member', 'cast-photo')}
 				<figcaption>${castCaption(c, revealed)}</figcaption></figure>`).join('')}</div>`
-				: (easy && !revealed ? '<div class="cast-label">No cast photos for this film</div>' : '');
+				: (easy && !revealed && q.cat === 'picture' ? '<div class="cast-label">No cast photos for this film</div>' : '');
 		}
-		const nomList = revealed && !hide.size ? `<div class="nominees"><div class="nom-title">Nominees</div>${q.noms.map(n => `<div class="nom ${n.win ? 'win' : ''}">${n.win ? '★' : '·'} ${isActing(q) ? `${esc(n.name)} <i>${esc(filmsOf(n))}</i>${(n.role || []).length ? ` <span class="as">as ${esc(n.role.join(' / '))}</span>` : ''}` : `<i>${esc(filmsOf(n))}</i>`}</div>`).join('')}</div>` : '';
+		const nomList = revealed && !hide.size ? `<div class="nominees"><div class="nom-title">Nominees</div>${q.noms.map(n => `<div class="nom ${n.win ? 'win' : ''}">${n.win ? '★' : '·'} ${isPerson(q) ? `${esc(n.name)} <i>${esc(filmsOf(n))}</i>${(n.role || []).length ? ` <span class="as">as ${esc(n.role.join(' / '))}</span>` : ''}` : `<i>${esc(filmsOf(n))}</i>${(n.writers || []).length ? ` <span class="as">${esc(n.writers.join(', '))}</span>` : ''}`}</div>`).join('')}</div>` : '';
 		$('#stage').innerHTML = `<div class="stage-inner">
 			<div class="stage-cer">${ord(q.cer)} Academy Awards · ${q.year} <span class="muted">(films of ${esc(q.filmYear)})</span></div>
 			<div class="stage-cat">${CAT_NAME[q.cat]}</div>
@@ -523,7 +539,7 @@
 			${photos}
 			${!photos && !revealed ? '<div class="stage-mystery">?</div>' : ''}
 			${!photos && revealed && hide.size ? `<div class="stage-film">${esc(q.winners.map(n => n.name).join(' & '))}</div>` : ''}
-			${revealed && !isActing(q) ? `<div class="stage-film">${esc(winnerText(q))}</div>` : ''}
+			${revealed && !headshots ? q.winners.map(n => `<div class="stage-film">${esc(isPerson(q) ? n.name : filmsOf(n))}</div>${isPerson(q) ? `<div class="stage-by">for <i>${esc(filmsOf(n))}</i></div>` : n.writers ? `<div class="stage-by">written by ${esc(n.writers.join(', '))}</div>` : ''}`).join('') : ''}
 			${nomList}
 		</div>`;
 	}
@@ -629,12 +645,15 @@
 	const QL = window.QuickLearn({
 		root: $('#step-ql'),
 		storageKey: 'oscarsTrainer.quicklearn.v1',
-		allIds: Q.map(q => q.id),
-		exists: id => !!byId[id],
+		get allIds() { return Q.map(q => q.id); },
+		exists: id => !!byId[id] && CATS.includes(byId[id].cat),
+		extra: { label: 'Also learn Director and Screenplay', note: 'Three more awards a year: Director, Original Screenplay and Adapted Screenplay. What you\'ve already learned is kept either way.', set: setExtras },
+		// Year by year: each learning session is one ceremony, or whatever is left of it
+		newBatch: (id, p) => (p.id === 'years' ? { key: byId[id].cer, label: `${byId[id].year}` + (byId[id].year === 1930 ? ` (${ord(byId[id].cer)} ceremony)` : '') } : null),
 		paths: [
-			{ id: 'years', label: 'Year by year', note: 'Each ceremony in turn, all five categories.', options: [DIR] },
+			{ id: 'years', label: 'Year by year', note: 'One ceremony per session, every category you haven\'t learned from it yet.', options: [DIR] },
 			{ id: 'category', label: 'One category', note: 'One category, year after year.',
-				options: [{ key: 'cat', label: 'Category', choices: CATS.map(c => [c, CAT_NAME[c]]) }, DIR] }
+				options: [{ key: 'cat', label: 'Category', get choices() { return CATS.map(c => [c, CAT_NAME[c]]); } }, DIR] }
 		],
 		defaultPath: { id: 'years', opts: { dir: 'new', cat: 'picture' } },
 		pathOrder: p => p.id === 'category' ? chrono(p.opts.dir, Q.filter(q => q.cat === p.opts.cat)) : chrono(p.opts.dir, Q),
@@ -642,15 +661,17 @@
 		answerText: id => winnerText(byId[id]),
 		studyHTML: id => {
 			const q = byId[id];
-			const main = q.winners.map(n => isActing(q) ? n.name : filmsOf(n)).join(' & ');
-			const sub = isActing(q) ? q.winners.map(n => `<i>${esc(filmsOf(n))}</i>${(n.role || []).length ? ` <span class="as">as ${esc(n.role.join(' / '))}</span>` : ''}`).join('<br>') : '';
+			const main = q.winners.map(n => isPerson(q) ? n.name : filmsOf(n)).join(' & ');
+			const sub = isActing(q) ? q.winners.map(n => `<i>${esc(filmsOf(n))}</i>${(n.role || []).length ? ` <span class="as">as ${esc(n.role.join(' / '))}</span>` : ''}`).join('<br>')
+				: isPerson(q) ? q.winners.map(n => `for <i>${esc(filmsOf(n))}</i>`).join(' & ')
+				: q.winners.filter(n => n.writers).map(n => `written by ${esc(n.writers.join(', '))}`).join('<br>');
 			return `<div class="ql-study-q">${q.year} · ${CAT_NAME[q.cat]}</div><div class="ql-study-a">${esc(main)}</div>${sub ? `<div class="ql-study-sub">${sub}</div>` : ''}
 				<div class="ql-study-extra">${ord(q.cer)} Academy Awards · films of ${esc(q.filmYear)}</div>`;
 		},
-		promptHTML: id => { const q = byId[id], f = filmHint(q); return `${isActing(q) ? `Who won <strong>${CAT_NAME[q.cat]}</strong>${f ? ` for <i>${esc(f)}</i>` : ''}` : 'Which film won <strong>Best Picture</strong>'} at the <strong>${q.year}</strong> Oscars?`; },
+		promptHTML: id => { const q = byId[id], f = filmHint(q); return `${askWhat(q)}${f ? ` for <i>${esc(f)}</i>` : ''} at the <strong>${q.year}</strong> Oscars?`; },
 		reviewToggles: [
 			{ key: 'photos', label: 'Show photos', def: false },
-			{ key: 'film', label: 'Show the film', note: '(acting awards)', def: false },
+			{ key: 'film', label: 'Show the film', note: '(acting awards, director)', def: false },
 			{ key: 'askFilm', label: 'Then name the film', def: true, deep: true },
 			{ key: 'askRole', label: 'Then name the character', def: true, deep: true }
 		],
@@ -673,14 +694,14 @@
 		},
 		feedbackAnswer: (id, hide) => `<span class="answer">${esc(hide && hide.length ? byId[id].winners.map(n => n.name).join(' & ') : winnerText(byId[id]))}</span>`,
 		setView: v => { QLview = v; },
-		reviewGroups: { label: 'Categories', groups: CATS.map(c => ({ key: c, label: CAT_NAME[c], color: CAT_COLOR[c] })), of: id => byId[id].cat },
+		reviewGroups: { label: 'Categories', get groups() { return CATS.map(c => ({ key: c, label: CAT_NAME[c], color: CAT_COLOR[c] })); }, of: id => byId[id].cat },
 		mcOptions: id => {
 			const q = byId[id];
 			const others = shuffle(q.noms.filter(n => !n.win)).slice(0, Math.max(0, 5 - q.winners.length));
-			return shuffle([...q.winners, ...others]).map(n => ({ label: isActing(q) ? n.name : filmsOf(n), ok: n.win, note: n.win ? '' : `${esc(isActing(q) ? n.name : filmsOf(n))} was nominated but didn't win.` }));
+			return shuffle([...q.winners, ...others]).map(n => ({ label: isPerson(q) ? n.name : filmsOf(n), ok: n.win, note: n.win ? '' : `${esc(isPerson(q) ? n.name : filmsOf(n))} was nominated but didn't win.` }));
 		},
-		checkTyped: (id, v) => { const q = byId[id]; return isActing(q) ? checkPerson(q, v) : checkFilm(q, v); },
-		placeholder: id => isActing(byId[id]) ? 'Type the winner (last name is fine)' : 'Type the film',
+		checkTyped: (id, v) => { const q = byId[id]; return isPerson(q) ? checkPerson(q, v) : checkFilm(q, v); },
+		placeholder: id => isPerson(byId[id]) ? 'Type the winner (last name is fine)' : 'Type the film',
 		record, isLearned,
 		getProgress: () => JSON.stringify(progress),
 		setProgress: str => { progress = JSON.parse(str); saveProgress(); },

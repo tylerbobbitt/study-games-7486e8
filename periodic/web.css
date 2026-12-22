@@ -31,6 +31,13 @@
 	.kb-open header h1, .kb-open header .subtitle, .kb-open .main-tabs, .kb-open .web-home,
 	.kb-open .xfer-open, .kb-open .sync-pill, .kb-open .credit { display: none !important; }
 }
+/* flag game on a phone: the whole flag, sized to what's left above the keyboard (see flagOnly in capitals app.js) */
+@media only screen and (max-width: 900px) {
+	#app.flag-only #mapcontainer { display: none; }
+	#app.flag-only #sidebar, .kb-open #app.flag-only #sidebar { height: 100% !important; }
+	#app.flag-only .mini-flag { line-height: 0; }
+	#app.flag-only .mini-flag-img { width: auto; max-width: 100%; height: clamp(90px, calc(var(--vvh, 100dvh) - 270px), 300px); }
+}
 /* Oscars on a phone: size the title and photos to the picture area so they fit without scrolling */
 @media only screen and (max-width: 900px) {
 	:root { --stage-h: calc(var(--vvh, 100dvh) * 0.42); }
