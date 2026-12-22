@@ -73,5 +73,7 @@
 .stage-film-hint { text-align: center; color: var(--muted); font-size: 1rem; margin: -0.2rem 0 0.8rem; }
 .stage-film-hint i { color: var(--accent-2); }
 
+.headshot + .headshot { margin-left: 0.6rem; }
 .stage-by { color: var(--muted); font-size: 1rem; }
 .stage-by i { color: var(--accent-2); }
+#film-row[hidden] { display: none; }

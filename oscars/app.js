@@ -517,11 +517,11 @@
 		const easy = QLview ? !!QLview.photos : S.difficulty === 'easy', revealed = S.answered;
 		const hide = (QLview && S.qlHide) || new Set();   // Quick Learn follow-ups still to answer
 		let photos = '';
-		const headshots = isActing(q) || (isPerson(q) && q.winners.some(n => PHOTOS.people[n.pid]));   // most directors have no photo
+		const headshots = isActing(q) || (isPerson(q) && q.winners.some(n => PHOTOS.people[n.pid]));
 		if (headshots) {
 			if (easy || revealed) {
 				const roleOf = n => (n.role || []).join(' / ');
-				photos = `<div class="headshots">${q.winners.map(n => `<figure>${photoImg(PHOTOS.people[n.pid], revealed ? n.name : 'Winner', 'headshot')}
+				photos = `<div class="headshots">${q.winners.map(n => `<figure>${(n.pids || [n.pid]).map(p => photoImg(PHOTOS.people[p], revealed ? n.name : 'Winner', 'headshot')).join(' ')}
 					${revealed ? `<figcaption><b>${esc(n.name)}</b>${roleOf(n) && !hide.has('askRole') ? ` <span class="as">as ${esc(roleOf(n))}</span>` : ''}${hide.has('askFilm') ? '' : `<br><i>${esc(filmsOf(n))}</i>`}</figcaption>`
 						: (S.hintRoles && roleOf(n) ? `<figcaption><span class="as">as</span> <b>${esc(roleOf(n))}</b></figcaption>` : '')}</figure>`).join('')}</div>`;
 			}
