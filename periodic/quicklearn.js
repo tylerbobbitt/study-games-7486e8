@@ -195,6 +195,22 @@ window.QuickLearn = function (A) {
 					<button class="btn-primary ql-go-hard">Start hard typing &rarr;</button>
 				</div>` : ''}
 				<div class="ql-mode">
+					<div class="ql-mode-head"><b>Smart type review</b><span class="ql-mode-tag smart">typed · aims at weak spots</span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg ql-smartcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
+					<p class="ql-mode-desc ql-desc-smart"></p>
+					<details class="ql-why"><summary>Most likely right now</summary><ol class="ql-why-list"></ol>
+						<p class="hint" style="margin:0.3rem 0 0">Weighted by how often you've missed it (all time and lately), how long since you last got it right, how recently you missed it and how many times you've got it right since, its level, whether it's due, and whether you've ever typed it right. Each one gets less likely once it's been asked in a session.</p></details>
+					<button class="btn-primary ql-go-smart">Start smart typing &rarr;</button>
+				</div>
+				<div class="ql-mode">
+					<div class="ql-mode-head"><b>Smart review</b><span class="ql-mode-tag smart">mixed · aims at weak spots</span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg ql-smartmixcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
+					<p class="ql-mode-desc ql-desc-smartmix"></p>
+					<button class="btn-primary ql-go-smartmix">Start smart review &rarr;</button>
+				</div>
+				<div class="ql-mode">
 					<div class="ql-mode-head"><b>Review only</b><span class="ql-mode-tag review">pick a level</span></div>
 					<label class="ql-level-pick">
 						<span class="ql-level-pick-label"></span>
@@ -210,22 +226,6 @@ window.QuickLearn = function (A) {
 					<div class="seg ql-typecount-seg">${[10, 20, 30].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}<button class="seg-btn" data-val="0">All</button></div>
 					<p class="ql-mode-desc ql-desc-type"></p>
 					<button class="btn-primary ql-go-type">Start typing &rarr;</button>
-				</div>
-				<div class="ql-mode">
-					<div class="ql-mode-head"><b>Smart type review</b><span class="ql-mode-tag smart">typed · aims at weak spots</span></div>
-					<div class="sub-label">Questions</div>
-					<div class="seg ql-smartcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
-					<p class="ql-mode-desc ql-desc-smart"></p>
-					<details class="ql-why"><summary>Most likely right now</summary><ol class="ql-why-list"></ol>
-						<p class="hint" style="margin:0.3rem 0 0">Weighted by how often you've missed it (all time and lately), how long since you last got it right, how recently you missed it and how many times you've got it right since, its level, whether it's due, and whether you've ever typed it right. Each one gets less likely once it's been asked in a session.</p></details>
-					<button class="btn-primary ql-go-smart">Start smart typing &rarr;</button>
-				</div>
-				<div class="ql-mode">
-					<div class="ql-mode-head"><b>Smart review</b><span class="ql-mode-tag smart">mixed · aims at weak spots</span></div>
-					<div class="sub-label">Questions</div>
-					<div class="seg ql-smartmixcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
-					<p class="ql-mode-desc ql-desc-smartmix"></p>
-					<button class="btn-primary ql-go-smartmix">Start smart review &rarr;</button>
 				</div>
 				${GROUPS ? `<div class="ql-mode ql-group-card"><div class="sub-label" style="margin-top:0">${esc(GROUPS.label)} in reviews</div><div class="ql-groups"></div><p class="hint" style="margin:0.3rem 0 0">All the reviews only ask the ticked ones.</p></div>` : ''}
 				${TOGGLES.some(t => !t.deep) ? `<div class="ql-mode ql-toggle-card"><div class="sub-label" style="margin-top:0">For all the reviews</div>${togglesHTML('ql-toggles-home', 'main')}<p class="hint" style="margin:0.3rem 0 0">You can flip these during a review too.</p></div>` : ''}
