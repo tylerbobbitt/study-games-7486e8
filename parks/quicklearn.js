@@ -7,10 +7,11 @@
      new    – study new items (answer shown) → multiple choice → retry misses → optional typing
      mixed  – 2 reviews per new one (10 review + 5 new by default): study the new ones first, then their multiple choice (and typing)
               mixed in among the reviews
-     review – review only, one chosen level, drawn at random with replacement (due ones more often)
+     review – review only, one chosen level, drawn at random (repeats allowed) (due ones more often)
      typereview – the same, all typed
-     smart – Smart type review: typed, drawn with replacement, weighted toward weak spots using each item's answer history
+     smart – Smart type review: typed, drawn with repeats, weighted toward weak spots using each item's answer history
      smartmix – Smart review: the same weighting, half typed and half multiple choice
+   Every review type asks an item at most ~10% of the session's questions (20 → 2, 50 → 5), or more only when there are too few items (retries of missed ones come on top of that).
    An app can add a "deep" section (A.deep): the same review types limited to some items, where a right answer
    leads on to bonus typed follow-ups (A.followUps), e.g. Oscars acting awards: the person, then the film, then the role.
    An app can learn new items in whole batches (A.newBatch: id → { key, label }), e.g. Oscars: one ceremony at a time, and
@@ -89,7 +90,7 @@ window.QuickLearn = function (A) {
 	// ---------- smart review weighting ----------
 	const DAY = 864e5;
 	const readProg = () => { try { return JSON.parse(A.getProgress()) || {}; } catch (e) { return {}; } };
-	function smartInfo(id, prog, now, asked, deep) {
+	function smartInfo(id, prog, now, deep) {
 		const it = st.items[id], h = st.hist[id] || {}, p = prog[id] || {};
 		const n = (p.learnN || 0) + (p.testN || 0), r = Math.min(n, (p.learnRight || 0) + (p.testRight || 0)), w = n - r;
 		const err = (w + 1) / (n + 3);                                // all-time miss rate (smoothed: no history ≈ 1/3)
@@ -111,7 +112,7 @@ window.QuickLearn = function (A) {
 		const fTyped = h.ty ? 1 : 1.3;                                 // never typed right yet → more likely
 		const fs = deep && h.f ? h.f : '', fMiss = fs ? (fs.match(/0/g) || []).length / fs.length : 0;
 		const fDeep = 1 + 0.8 * fMiss;                                 // deep section: missed follow-ups (film, character) → more likely
-		const weight = (0.1 + miss) * fRight * fWrong * fLvl * fDue * fTyped * fDeep * Math.pow(0.5, (asked && asked[id]) || 0);
+		const weight = (0.1 + miss) * fRight * fWrong * fLvl * fDue * fTyped * fDeep;
 		const why = fWrong > 1.8 ? 'missed recently' : fMiss >= 0.5 ? 'missed the follow-ups' : miss > 0.45 ? `${r} right · ${w} wrong` : sinceRight >= 7 ? `not right in ${Math.round(sinceRight)} days`
 			: !h.ty ? 'never typed right yet' : over > 0 ? 'overdue' : '';
 		return { weight, why };
@@ -120,11 +121,11 @@ window.QuickLearn = function (A) {
 	// slice of the questions: up to half of them when several are new, so new ones come up a lot but are still
 	// mixed in with ones you know. The boost fades with each right answer and is gone at 10 right.
 	const FRESH_SHARE_EACH = 0.2, FRESH_SHARE_MAX = 0.5;
-	function smartWeights(ids, prog, now, asked, deep) {
+	function smartWeights(ids, prog, now, deep) {
 		const info = {};
 		let sumF = 0, freshTot = 0, restTot = 0;
 		ids.forEach(id => {
-			const x = info[id] = smartInfo(id, prog, now, null, deep), p = prog[id] || {};
+			const x = info[id] = smartInfo(id, prog, now, deep), p = prog[id] || {};
 			x.right = (p.learnRight || 0) + (p.testRight || 0);
 			x.fresh = Math.pow(Math.max(0, 1 - x.right / 10), 2);   // 1 when never right, ¼ at 5 right, 0 from 10 right
 			sumF += x.fresh;
@@ -139,8 +140,6 @@ window.QuickLearn = function (A) {
 				if (w > x.weight) { x.weight = w; x.why = x.right ? `still new · right ${x.right}×` : 'new · not right yet'; }
 			});
 		}
-		// asked already this session → less likely (new ones fade more slowly so they can come back a few times)
-		ids.forEach(id => { const x = info[id]; x.weight *= Math.pow(x.fresh ? 0.7 : 0.5, (asked && asked[id]) || 0); });
 		return info;
 	}
 	function weightedPick(ids, wfn) {
@@ -200,7 +199,7 @@ window.QuickLearn = function (A) {
 					<div class="seg ql-smartcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
 					<p class="ql-mode-desc ql-desc-smart"></p>
 					<details class="ql-why"><summary>Most likely right now</summary><ol class="ql-why-list"></ol>
-						<p class="hint" style="margin:0.3rem 0 0">Weighted by how often you've missed it (all time and lately), how long since you last got it right, how recently you missed it and how many times you've got it right since, its level, whether it's due, and whether you've ever typed it right. Each one gets less likely once it's been asked in a session.</p></details>
+						<p class="hint" style="margin:0.3rem 0 0">Weighted by how often you've missed it (all time and lately), how long since you last got it right, how recently you missed it and how many times you've got it right since, its level, whether it's due, and whether you've ever typed it right. Once it's been asked in a session it gets less likely: slightly if you missed it, about half as likely if you got it right.</p></details>
 					<button class="btn-primary ql-go-smart">Start smart typing &rarr;</button>
 				</div>
 				<div class="ql-mode">
@@ -371,6 +370,9 @@ window.QuickLearn = function (A) {
 		$('.ql-groups').innerHTML = GROUPS.groups.map(g => `<label class="check-row"><input type="checkbox" data-group="${esc(g.key)}" ${st.settings.groups[g.key] !== false ? 'checked' : ''} />
 			${g.color ? `<span class="ql-lvl-dot" style="background:${g.color}"></span>` : ''}${esc(g.label)} <span class="muted">${learned.filter(id => GROUPS.of(id) === g.key).length}</span></label>`).join('');
 	}
+	// most times one item is asked: about 10% of the session, or more only when that many questions can't be filled otherwise
+	const askLimit = (want, n) => Math.max(1, Math.round(want * 0.1), Math.ceil(want / Math.max(n, 1)));
+	const limitText = (want, n) => { const k = askLimit(want, n); return k === 1 ? 'no repeats' : `each at most ${k === 2 ? 'twice' : k + ' times'}`; };
 	const reviewCount = n => Math.min(REVIEW_CAP, Math.max(n, 10));
 	const noneText = () => GROUPS && GROUPS.groups.every(g => st.settings.groups[g.key] === false) ? `Tick at least one of the ${GROUPS.label.toLowerCase()} below.`
 		: started().length ? `Nothing learned in the ticked ${GROUPS ? GROUPS.label.toLowerCase() : 'ones'} yet.` : 'Nothing learned yet — learn some new ones first.';
@@ -380,7 +382,7 @@ window.QuickLearn = function (A) {
 			: `<span class="ql-lvl-dot" style="background:linear-gradient(90deg,${LEVEL_COLORS.slice(1).join(',')})"></span>`;
 		$('.ql-level-pick-label').innerHTML = `${dot}${l ? lvlLabel(l) : 'All levels'} · <b>${ids.length}</b> card${ids.length === 1 ? '' : 's'}`;
 		$('.ql-desc-review').textContent = ids.length
-			? `${reviewCount(ids.length)} questions drawn at random from ${ids.length} (repeats possible) · ${due} due now, and those come up more. ${reviewStyleText(l)}`
+			? `${reviewCount(ids.length)} questions drawn at random from ${ids.length} (${limitText(reviewCount(ids.length), ids.length)}) · ${due} due now, and those come up more. ${reviewStyleText(l)}`
 			: l === 0 ? noneText()
 			: l === 1 ? 'Nothing at level 1 yet — learn some new ones first.'
 			: l === MAX ? 'Nothing mastered yet.' : `Nothing at ${lvlName(l)} yet.`;
@@ -391,7 +393,7 @@ window.QuickLearn = function (A) {
 		const ids = reviewable(0), due = ids.filter(id => st.items[id].due <= today()).length, n = st.settings.typeCount || ids.length;
 		$('.ql-typecount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.typeCount));
 		$('.ql-desc-type').textContent = ids.length
-			? `${n} typed questions drawn at random from the ${ids.length} you've learned (repeats possible) · ${due} due now, and those come up more.`
+			? `${n} typed questions drawn at random from the ${ids.length} you've learned (${limitText(n, ids.length)}) · ${due} due now, and those come up more.`
 			: noneText();
 		$('.ql-go-type').disabled = !ids.length;
 	}
@@ -399,7 +401,7 @@ window.QuickLearn = function (A) {
 		const ids = reviewable(0);
 		$('.ql-smartcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.smartCount));
 		$('.ql-desc-smart').textContent = ids.length
-			? `${st.settings.smartCount} typed questions from the ${ids.length} you've learned, picked again after every answer so the ones you miss come back.`
+			? `${st.settings.smartCount} typed questions from the ${ids.length} you've learned, picked again after every answer so the ones you miss come back more than the ones you get right (${limitText(st.settings.smartCount, ids.length)}).`
 			: noneText();
 		$('.ql-go-smart').disabled = !ids.length;
 		$('.ql-smartmixcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.smartMixCount));
@@ -433,7 +435,7 @@ window.QuickLearn = function (A) {
 		const { ids, recent } = hardPool();
 		$('.ql-hardcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.hardCount));
 		$('.ql-desc-hard').textContent = ids.length
-			? `${st.settings.hardCount} typed questions from just ${ids.length}: ${recent.length} learned in the last week and ${ids.length - recent.length} you find hardest. The ones you miss come back more.`
+			? `${st.settings.hardCount} typed questions from just ${ids.length}: ${recent.length} learned in the last week and ${ids.length - recent.length} you find hardest. The ones you miss come back more than the ones you get right (${limitText(st.settings.hardCount, ids.length)}).`
 			: 'Learn some first — this only asks ones you have started.';
 		$('.ql-go-hard').disabled = !ids.length;
 		const prog = readProg(), now = Date.now();
@@ -447,7 +449,7 @@ window.QuickLearn = function (A) {
 		if (!DEEP) return;
 		const ids = deepPool();
 		$('.ql-deepcount-seg').querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', +b.dataset.val === st.settings.deepCount));
-		$('.ql-desc-deep').textContent = ids.length ? `${st.settings.deepCount} questions drawn from the ${ids.length} ${DEEP.noun} you've learned (repeats possible).` : noneText();
+		$('.ql-desc-deep').textContent = ids.length ? `${st.settings.deepCount} questions drawn from the ${ids.length} ${DEEP.noun} you've learned (${limitText(st.settings.deepCount, ids.length)}).` : noneText();
 		A.root.querySelectorAll('.ql-go-deep').forEach(b => { b.disabled = !ids.length; });
 	}
 	$('.ql-smartmixcount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.smartMixCount = +b.dataset.val; save(); renderSmartPick(); });
@@ -530,7 +532,7 @@ window.QuickLearn = function (A) {
 		let reviews = [], fresh = [];
 		if (type === 'new' || type === 'mixed') fresh = nextNew();
 		if (type === 'mixed') reviews = pickReviews(nextReviewN(fresh.length));
-		// review sessions draw one question at a time, with replacement, from this pool
+		// review sessions draw one question at a time from this pool; an item can repeat, see askLimit
 		deep = !!(deep && DEEP);
 		const pool = deep ? deepPool() : type === 'hard' ? hardPool().ids : type === 'review' ? reviewable(st.settings.reviewLevel) : isReviewType(type) ? reviewable(0) : [];
 		const nDraw = deep ? st.settings.deepCount : type === 'review' ? reviewCount(pool.length) : type === 'typereview' ? (st.settings.typeCount || pool.length)
@@ -538,7 +540,7 @@ window.QuickLearn = function (A) {
 		X = {
 			type, deep, phase: null, queue: [], cur: null, answered: false, wantTyping: false,
 			reviews: shuffle(reviews), dueAtStart: new Set(reviews.concat(pool).filter(id => st.items[id].due <= t)),
-			pool, drawLeft: nDraw, drawn: 0, recent: [], asked: {},
+			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {},
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
 			placement: fresh.filter(id => A.isLearned(id)), newIds: fresh.filter(id => !A.isLearned(id)), fix: [],
 			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
@@ -583,13 +585,23 @@ window.QuickLearn = function (A) {
 	// next review question: never one of the last few asked; Smart review weights by history,
 	// Review only / Type review favour due ones; each gets less likely once asked this session
 	function drawNext() {
-		const gap = Math.min(3, X.pool.length - 1), recent = gap > 0 ? X.recent.slice(-gap) : [];
-		let ids = X.pool.filter(id => !recent.includes(id)); if (!ids.length) ids = X.pool;
+		const times = id => X.asked[id] || 0;
+		// each time it's asked it gets less likely: slightly if you've missed it this session, half as likely if not
+		const again = id => Math.pow(X.stats.missed.has(id) ? 0.8 : 0.5, times(id));
+		let open = X.pool.filter(id => times(id) < X.limit);
+		// a small pool that barely covers the session: go round it evenly while there are more questions left than items
+		// (otherwise the session could end on the same question back to back)
+		const spare = open.reduce((n, id) => n + X.limit - times(id), 0) - X.drawLeft;
+		if (spare < 4 * X.limit && X.drawLeft > open.length) { const least = Math.min(...open.map(times)); open = open.filter(id => times(id) === least); }
+		let ids = [];
+		for (let gap = 3; gap >= 0 && !ids.length; gap--) { const recent = gap ? X.recent.slice(-gap) : []; ids = open.filter(id => !recent.includes(id)); }
 		let id, why = '';
 		if (isSmart(X.type)) {
-			const info = smartWeights(ids, readProg(), Date.now(), X.asked, X.deep);
-			id = weightedPick(ids, i => info[i].weight); why = info[id].why;
-		} else id = weightedPick(ids, i => (st.items[i].due <= today() ? 3 : 1) * Math.pow(0.5, X.asked[i] || 0));
+			const info = smartWeights(X.pool, readProg(), Date.now(), X.deep);
+			X.startWeight = X.startWeight || Object.fromEntries(X.pool.map(i => [i, info[i].weight]));
+			// never above where it started this session, so a miss can't make it more likely than before it was asked
+			id = weightedPick(ids, i => (times(i) ? Math.min(info[i].weight, X.startWeight[i]) : info[i].weight) * again(i)); why = info[id].why;
+		} else id = weightedPick(ids, i => (st.items[i].due <= today() ? 3 : 1) * again(i));
 		X.recent.push(id); X.asked[id] = (X.asked[id] || 0) + 1;
 		const style = X.styles ? X.styles[X.drawn] : 'type';
 		X.drawn++; X.drawLeft--;
