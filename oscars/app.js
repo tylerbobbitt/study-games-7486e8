@@ -296,8 +296,10 @@
 	bindSeg('count', v => { S.count = v; updateSetup(); });
 	bindSeg('pool', v => { S.pool = v; renderSetupGrid(); updateSetup(); });
 	bindSeg('order', v => { S.order = v; });
-	bindSeg('play-mode', v => { S.mode = v; });
-	bindSeg('difficulty', v => { S.difficulty = v; });
+	// Learn starts with photos, Test without; whatever you pick for each one sticks while the app is open
+	const diffFor = { learn: 'easy', test: 'hard' };
+	bindSeg('play-mode', v => { S.mode = v; $(`.seg[data-group="difficulty"] [data-val="${diffFor[v]}"]`).click(); });
+	bindSeg('difficulty', v => { S.difficulty = diffFor[S.mode] = v; });
 	$('#name-film').addEventListener('change', e => { S.nameFilm = e.target.checked; });
 	$('#hint-actors').addEventListener('change', e => { S.hintActors = e.target.checked; });
 	$('#hint-roles').addEventListener('change', e => { S.hintRoles = e.target.checked; });
