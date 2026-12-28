@@ -565,7 +565,7 @@
 			if (easy || revealed) {
 				const roleOf = n => (n.role || []).join(' / ');
 				photos = `<div class="headshots">${q.winners.map(n => `<figure>${(n.pids || [n.pid]).map(p => photoImg(PHOTOS.people[p], revealed ? n.name : 'Winner', 'headshot')).join(' ')}
-					${revealed ? `<figcaption><b>${esc(n.name)}</b>${roleOf(n) && !hide.has('askRole') ? ` <span class="as">as ${esc(roleOf(n))}</span>` : ''}${hide.has('askFilm') ? '' : `<br><i>${esc(filmsOf(n))}</i>`}</figcaption>`
+					${revealed ? `<figcaption><b>${esc(n.name)}</b>${roleOf(n) && !hide.size ? ` <span class="as">as ${esc(roleOf(n))}</span>` : ''}${hide.has('askFilm') ? '' : `<br><i>${esc(filmsOf(n))}</i>`}</figcaption>`
 						: (S.hintRoles && roleOf(n) ? `<figcaption><span class="as">as</span> <b>${esc(roleOf(n))}</b></figcaption>` : '')}</figure>`).join('')}</div>`;
 			}
 		} else if (!isPerson(q) && (easy || revealed)) {
@@ -714,7 +714,8 @@
 		promptHTML: id => { const q = byId[id], f = filmHint(q); return `${askWhat(q)}${f ? ` for <i>${esc(f)}</i>` : ''} at the <strong>${q.year}</strong> Oscars?`; },
 		reviewToggles: [
 			{ key: 'photos', label: 'Show photos', def: false },
-			{ key: 'film', label: 'Show the film', note: '(acting awards, director)', def: false },
+			{ key: 'film', label: 'Show the film', note: '(acting awards, director)', def: false, excludes: ['filmToo'] },
+			{ key: 'filmToo', label: 'Also guess the film', note: '(acting awards, director)', def: false, mainFollow: true, excludes: ['film'] },
 			{ key: 'askFilm', label: 'Then name the film', def: true, deep: true },
 			{ key: 'askRole', label: 'Then name the character', def: true, deep: true }
 		],
@@ -723,15 +724,15 @@
 			desc: 'Only the four acting awards (in the ticked categories). Get the winner right and you go on to type the film, then the character they played. The bonus answers don\'t change levels, but Smart type review here favours the ones you miss.',
 			filter: id => isActing(byId[id])
 		},
-		followUps: id => {
+		followUps: (id, deep) => {
 			const q = byId[id], v = QLview || {};
-			if (!isActing(q)) return [];
+			if (!(deep ? isActing(q) : isPerson(q))) return [];
 			const names = esc(q.winners.map(n => n.name).join(' & ')), films = q.winners.map(n => filmsOf(n)).join(' / ');
 			const roles = q.winners.flatMap(n => n.role || []);
 			const out = [];
-			if (v.askFilm && !v.film) out.push({ key: 'askFilm', label: 'the film', prompt: `Which film did <strong>${names}</strong> win for?`,
+			if ((deep ? v.askFilm : v.filmToo) && !v.film) out.push({ key: 'askFilm', label: 'the film', prompt: `Which film did <strong>${names}</strong> win for?`,
 				placeholder: 'Type the film', check: val => checkFilm(q, val), answer: films });
-			if (v.askRole && roles.length) out.push({ key: 'askRole', label: 'the character', prompt: `And who did <strong>${names}</strong> play${v.askFilm || v.film ? ` in <i>${esc(films)}</i>` : ''}?`,
+			if (deep && v.askRole && roles.length) out.push({ key: 'askRole', label: 'the character', prompt: `And who did <strong>${names}</strong> play${v.askFilm || v.film ? ` in <i>${esc(films)}</i>` : ''}?`,
 				placeholder: 'Type the character (last name is fine)', check: val => checkRole(q, val), answer: roles.join(' / ') });
 			return out;
 		},
@@ -759,7 +760,7 @@
 			currentRender();
 		},
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
-		settingsNote: 'Uses your Easy/Hard and photo-hint settings from the Play tab. Quick Learn asks for the winner only (not the film).'
+		settingsNote: 'Uses your Easy/Hard and photo-hint settings from the Play tab. Learning asks for the winner only; in reviews you can tick “Also guess the film”.'
 	});
 	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
 	$('#open-stats').addEventListener('click', openStats);

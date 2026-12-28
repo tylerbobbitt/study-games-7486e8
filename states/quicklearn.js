@@ -14,6 +14,7 @@
    Every review type asks an item at most ~10% of the session's questions (20 → 2, 50 → 5), or more only when there are too few items (retries of missed ones come on top of that).
    An app can add a "deep" section (A.deep): the same review types limited to some items, where a right answer
    leads on to bonus typed follow-ups (A.followUps), e.g. Oscars acting awards: the person, then the film, then the role.
+   A toggle marked mainFollow turns on a follow-up in the ordinary reviews too (A.followUps gets deep = true/false).
    An app can learn new items in whole batches (A.newBatch: id → { key, label }), e.g. Oscars: one ceremony at a time, and
    can offer extra items behind a checkbox (A.extra); levels are kept while the box is off.
    Ending a session without saving rolls back everything it changed. */
@@ -45,8 +46,10 @@ window.QuickLearn = function (A) {
 	// which: 'main' (display toggles), 'deep' (follow-up toggles for the deep section) or 'all'
 	const togglesHTML = (cls, which) => { const list = TOGGLES.filter(t => which === 'all' || !!t.deep === (which === 'deep'));
 		return list.length ? `<div class="ql-toggles ${cls}">${list.map(t =>
-		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
+		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : t.mainFollow ? 'data-main-follow' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
 	const DEEP = A.deep || null;
+	const followsOn = () => !!(A.followUps && X && (X.deep || (isReviewType(X.type) && TOGGLES.some(t => t.mainFollow && st.settings.toggles[t.key]))));
+	const followsFor = id => A.followUps(id, X.deep);
 	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix' || type === 'hard';
 	const HARD = A.hardReview !== false;   // Hard type review card (on unless an app turns it off)
 	const isSmart = type => type === 'smart' || type === 'smartmix' || type === 'hard';
@@ -483,11 +486,12 @@ window.QuickLearn = function (A) {
 		A.root.querySelectorAll('[data-toggle]').forEach(cb => { cb.checked = !!st.settings.toggles[cb.dataset.toggle]; });
 		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && (X.practice || isReviewType(X.type)));
 		A.root.querySelectorAll('.ql-toggles-session [data-deep-toggle]').forEach(l => { l.hidden = !(X && X.deep); });
+		A.root.querySelectorAll('.ql-toggles-session [data-main-follow]').forEach(l => { l.hidden = !X || X.deep || X.practice; });
 	}
 	// follow-up keys still to come for the current item (their answers stay hidden on the stage)
 	function hideNow() {
-		if (!X || !X.deep || !X.cur || !X.cur.id || !A.followUps) return [];
-		const id = X.cur.id, active = new Set(A.followUps(id).map(s => s.key));
+		if (!followsOn() || !X.cur || !X.cur.id) return [];
+		const id = X.cur.id, active = new Set(followsFor(id).map(s => s.key));
 		const keys = X.queue.filter(x => x.kind === 'follow' && x.id === id).map(x => x.key);
 		if (X.cur.kind === 'follow' && !X.answered) keys.push(X.cur.key);
 		return keys.filter(k => active.has(k));
@@ -499,12 +503,14 @@ window.QuickLearn = function (A) {
 	}
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-toggle]'); if (!cb) return;
-		st.settings.toggles[cb.dataset.toggle] = cb.checked; save(); syncToggles();
+		st.settings.toggles[cb.dataset.toggle] = cb.checked;
+		if (cb.checked) (TOGGLES.find(t => t.key === cb.dataset.toggle).excludes || []).forEach(k => { st.settings.toggles[k] = false; });   // e.g. showing the film and guessing it
+		save(); syncToggles();
 		if (X && (X.practice || isReviewType(X.type))) {
 			setView(true);
 			// redraw the current card with the new setting, keeping whatever was already answered
 			// a bonus question that was just switched off is skipped
-			if (X.cur && X.cur.kind === 'follow' && !X.answered && !A.followUps(X.cur.id).some(s => s.key === X.cur.key)) return nextStep();
+			if (X.cur && X.cur.kind === 'follow' && !X.answered && !followsFor(X.cur.id).some(s => s.key === X.cur.key)) return nextStep();
 			redrawCur();
 			const inp = $('.ql-card .ql-input'); if (inp && !inp.disabled) inp.focus();
 		}
@@ -622,7 +628,7 @@ window.QuickLearn = function (A) {
 		X.cur = X.queue.shift(); X.answered = false;
 		const { id, kind, style } = X.cur;
 		if (kind === 'follow') {   // bonus question after a right answer; skipped if its checkbox was turned off
-			const step = A.followUps(id).find(s => s.key === X.cur.key);
+			const step = followsFor(id).find(s => s.key === X.cur.key);
 			if (!step) return nextStep();
 			X.cur.step = step;
 		}
@@ -791,8 +797,8 @@ window.QuickLearn = function (A) {
 				add(X.phase === 'recall' ? 'It will come up again (or skip the rest of the typing).' : 'It will come up again.');
 			}
 		}
-		if (ok && X.deep && A.followUps && (kind === 'review' || kind === 'fix')) {
-			const steps = A.followUps(id);
+		if (ok && followsOn() && (kind === 'review' || kind === 'fix')) {
+			const steps = followsFor(id);
 			X.queue.unshift(...steps.map(s => ({ id, kind: 'follow', key: s.key, style: 'type' })));
 			X.total += steps.length;
 			if (steps.length) add(`Now ${steps.map(s => s.label).join(', then ')}.`);
