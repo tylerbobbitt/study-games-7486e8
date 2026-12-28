@@ -48,7 +48,7 @@
 			<div id="step-setup">
 				<section class="panel">
 					<h2>1 · Years</h2>
-					<p class="hint">Drag across years on the grid, use the sliders, or pick a decade.</p>
+					<p class="hint"><span class="for-mouse">Drag across years on the grid, or hold Shift and click to pick several.</span><span class="for-touch">Tap years on the grid to pick as many as you like; tap again to remove one.</span> You can also use the sliders or a decade.</p>
 					<div class="year-inputs">
 						<label>From <input type="number" id="year-from" /></label>
 						<span class="muted">to</span>
@@ -59,6 +59,7 @@
 						<input type="range" id="range-to" />
 					</div>
 					<div class="chip-row" id="decade-chips"></div>
+					<div class="years-picked"><span id="years-picked"></span> <button id="years-clear" class="btn-link" hidden>Clear years</button></div>
 				</section>
 
 				<section class="panel">

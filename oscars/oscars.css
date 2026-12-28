@@ -77,3 +77,8 @@
 .stage-by { color: var(--muted); font-size: 1rem; }
 .stage-by i { color: var(--accent-2); }
 #film-row[hidden] { display: none; }
+
+.years-picked { margin-top: 0.7rem; font-size: 0.85rem; color: var(--accent-2); }
+.years-picked .btn-link { margin-left: 0.5rem; }
+.for-touch { display: none; }
+@media (hover: none) { .for-touch { display: inline; } .for-mouse { display: none; } }

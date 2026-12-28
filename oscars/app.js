@@ -113,7 +113,7 @@
 
 	// ---------- state ----------
 	const S = {
-		screen: 'setup', from: 2000, to: MAX_Y, cats: new Set(CATS), incl: new Set(), excl: new Set(), count: 'all', pool: 'all', order: 'shuffle',
+		screen: 'setup', from: 2000, to: MAX_Y, years: new Set(), untouched: true, cats: new Set(CATS), incl: new Set(), excl: new Set(), count: 'all', pool: 'all', order: 'shuffle',
 		mode: 'learn', difficulty: 'easy', nameFilm: false, hintActors: false, hintRoles: false,
 		fullSet: [], queue: [], idx: 0, results: [], answered: false, isRedo: false, roundLabel: '', mcStep: 0, mcPick: null,
 		statMetric: 'learn', statSel: null
@@ -127,7 +127,11 @@
 	const qsByYear = d3.group(ALLQ, q => q.year);
 
 	function areaSize() { const r = $('#mapcontainer').getBoundingClientRect(); return [Math.max(r.width, 300), Math.max(r.height, 300)]; }
+	// finger or mouse? (phones also send made-up mouse events after a tap)
+	let touch = matchMedia('(hover: none)').matches;
+	window.addEventListener('pointerdown', ev => { touch = ev.pointerType === 'touch'; }, true);
 	function showTip(ev, html) {
+		if (touch && S.screen === 'setup') return;
 		const r = $('#mapcontainer').getBoundingClientRect();
 		tooltip.hidden = false; tooltip.innerHTML = html;
 		const x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
@@ -186,13 +190,14 @@
 							const bx = pad + 1 + i * sw + 0.5 + Math.max(sw - 1.5, 1) / 2, by = stripeTop + (k + 1) * stripeH - Math.min(5, stripeH / 4);
 							cell.append('circle').attr('class', 'stripe-mark').attr('cx', bx).attr('cy', by).attr('r', Math.max(1.5, Math.min(2.6, sw / 5)));
 						}
-						if (opts.onStripeDown) r.style('cursor', 'pointer').on('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); opts.onStripeDown(q, year); });
+						if (opts.onStripeDown) r.style('cursor', 'pointer').on('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); if (!touch) opts.onStripeDown(q, year, ev.shiftKey); });
 						if (opts.onStripeClick) r.style('cursor', 'pointer').on('click', ev => { ev.stopPropagation(); opts.onStripeClick(q); });
 					});
 				});
 				if (opts.onYearDown) {
 					cell.style('cursor', 'pointer')
-						.on('mousedown', ev => { ev.preventDefault(); opts.onYearDown(year); })
+						.on('mousedown', ev => { ev.preventDefault(); if (!touch) opts.onYearDown(year, ev.shiftKey); })
+						.on('pointerdown', ev => { tap = ev.pointerType === 'touch' ? { year, x: ev.clientX, y: ev.clientY } : null; })
 						.on('mouseenter', () => opts.onYearEnter && opts.onYearEnter(year));
 				}
 			}
@@ -203,15 +208,41 @@
 	// setup grid: shows the current selection; drag across years to choose a range
 	let dragStart = null;
 	let pendingToggle = null;
+	let paint = null;   // Shift held: true = adding years, false = removing them
+	let tap = null;     // finger down on a year
+	window.addEventListener('pointercancel', () => { tap = null; });
+	window.addEventListener('pointerup', ev => {
+		const t = tap; tap = null;
+		if (t && S.screen === 'setup' && Math.hypot(ev.clientX - t.x, ev.clientY - t.y) < 10) pickYear(t.year);
+	});
 	window.addEventListener('mouseup', () => {
+		paint = null;
 		if (pendingToggle) toggleChosen(pendingToggle);
 		pendingToggle = null; dragStart = null;
 	});
 	// individual stripe clicks on top of the range + category selection
-	const isChosen = q => S.incl.has(q.id) || (q.year >= S.from && q.year <= S.to && S.cats.has(q.cat) && !S.excl.has(q.id));
+	const isChosen = q => S.incl.has(q.id) || (S.years.has(q.year) && S.cats.has(q.cat) && !S.excl.has(q.id));
 	function toggleChosen(q) {
 		if (isChosen(q)) { S.incl.delete(q.id); S.excl.add(q.id); } else { S.excl.delete(q.id); S.incl.add(q.id); }
 		renderSetupGrid(); updateSetup();
+	}
+	// Shift+click (or a tap on a phone) adds or removes one year. The first pick replaces the untouched starting range.
+	function pickYear(y, on) {
+		if (!qsByYear.has(y)) return;
+		if (S.untouched) S.years.clear();
+		if (on === undefined) on = !S.years.has(y);
+		if (on) S.years.add(y); else S.years.delete(y);
+		Q.forEach(q => { if (q.year === y || S.untouched) { S.incl.delete(q.id); S.excl.delete(q.id); } });
+		S.untouched = false;
+		if (S.years.size) { S.from = d3.min(S.years); S.to = d3.max(S.years); }
+		syncYears();
+		return on;
+	}
+	// "1995, 2003, 2010–2012"
+	function yearsText() {
+		const runs = [];
+		[...S.years].sort((a, b) => a - b).forEach(y => { const r = runs[runs.length - 1]; if (r && r[1] === y - 1) r[1] = y; else runs.push([y, y]); });
+		return runs.length > 6 ? `${S.years.size} years` : runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(', ');
 	}
 	function renderSetupGrid() {
 		currentRender = renderSetupGrid;
@@ -219,13 +250,14 @@
 		drawGrid({
 			fill: q => pool.has(q.id) ? CAT_COLOR[q.cat] : d3.interpolateRgb('#241e14', CAT_COLOR[q.cat])(0.22),
 			marker: q => isLearned(q.id),
-			cellClass: y => (y >= S.from && y <= S.to ? 'in-range' : ''),
+			cellClass: y => (S.years.has(y) ? 'in-range' : ''),
 			tip: q => `<b>${qTitle(q)}</b><br>${ord(q.cer)} Academy Awards${isLearned(q.id) ? '<br><span class="good">✓ learned</span>' : ''}<br><span class="muted">Click to ${isChosen(q) ? 'remove' : 'add'}</span>`,
-			onYearDown: y => { pendingToggle = null; dragStart = y; setRange(y, y); },
-			onStripeDown: (q, y) => { pendingToggle = q; dragStart = y; },
-			onYearEnter: y => { if (dragStart !== null && (!pendingToggle || y !== dragStart)) { pendingToggle = null; setRange(Math.min(dragStart, y), Math.max(dragStart, y)); } }
+			onYearDown: (y, shift) => { if (shift) { paint = pickYear(y); return; } pendingToggle = null; dragStart = y; setRange(y, y); },
+			onStripeDown: (q, y, shift) => { if (shift) { paint = pickYear(y); return; } pendingToggle = q; dragStart = y; },
+			onYearEnter: y => { if (touch) return; if (typeof paint === 'boolean') { if (S.years.has(y) !== paint) pickYear(y, paint); return; } if (dragStart !== null && (!pendingToggle || y !== dragStart)) { pendingToggle = null; setRange(Math.min(dragStart, y), Math.max(dragStart, y)); } }
 		});
-		$('#grid-help').innerHTML = 'Drag across years to choose a range · click a stripe to add or remove that award · bright = selected, dim = not · <span class="dot-key"></span> learned';
+		$('#grid-help').innerHTML = touch ? 'Tap years to pick them, tap again to remove · <span class="dot-key"></span> learned'
+			: 'Drag across years for a range · hold Shift to pick several · click a stripe to add or remove that award · bright = selected, dim = not · <span class="dot-key"></span> learned';
 	}
 
 	function renderResultsGrid() {
@@ -254,14 +286,20 @@
 		a = Math.max(MIN_Y, Math.min(MAX_Y, a | 0)); b = Math.max(MIN_Y, Math.min(MAX_Y, b | 0));
 		if (a > b) [a, b] = [b, a];
 		// the year range is a master control: changing it starts the stripe clicks over
-		if (a !== S.from || b !== S.to) { S.incl.clear(); S.excl.clear(); }
-		S.from = a; S.to = b;
+		const range = d3.range(a, b + 1);
+		if (S.years.size !== range.length || !range.every(y => S.years.has(y))) { S.incl.clear(); S.excl.clear(); }
+		S.from = a; S.to = b; S.years = new Set(range); S.untouched = false;
+		syncYears();
+	}
+	function syncYears() {
+		const a = S.from, b = S.to, solid = S.years.size === b - a + 1;
 		$('#range-from').value = a; $('#range-to').value = b;
 		$('#year-from').value = a; $('#year-to').value = b;
-		document.querySelectorAll('#decade-chips .chip').forEach(c => c.classList.toggle('active', +c.dataset.a === a && +c.dataset.b === b));
+		document.querySelectorAll('#decade-chips .chip').forEach(c => c.classList.toggle('active', solid && +c.dataset.a === a && +c.dataset.b === b));
 		if (S.screen === 'setup') renderSetupGrid();
 		updateSetup();
 	}
+	$('#years-clear').addEventListener('click', () => { S.years.clear(); S.incl.clear(); S.excl.clear(); S.untouched = false; syncYears(); });
 	$('#range-from').addEventListener('input', e => setRange(+e.target.value, S.to));
 	$('#range-to').addEventListener('input', e => { const v = +e.target.value; setRange(Math.min(S.from, v), Math.max(S.from, v)); });
 	$('#year-from').addEventListener('change', e => setRange(+e.target.value, S.to));
@@ -310,20 +348,23 @@
 	}
 	function buildSet() {
 		const pool = selectionPool();
-		const yr = S.from === S.to ? `${S.from}` : `${S.from}–${S.to}`;
+		const yr = yearsText();
+		if (!S.years.size && !S.incl.size) return { ids: [], msg: 'Pick at least one year.' };
 		if (!S.cats.size && !S.incl.size) return { ids: [], msg: 'Pick at least one category.' };
-		if (!pool.length) return { ids: [], msg: S.pool === 'learned' ? 'Nothing learned in this range yet — get some right in Test mode first.' : S.pool === 'unlearned' ? 'You have learned everything in this range!' : 'No awards in this range.' };
+		if (!pool.length) return { ids: [], msg: S.pool === 'learned' ? 'Nothing learned in these years yet — get some right in Test mode first.' : S.pool === 'unlearned' ? 'You have learned everything in these years!' : 'No awards in these years.' };
 		let ids = pool.map(q => q.id);
 		const n = S.count === 'all' ? ids.length : Math.min(+S.count, ids.length);
 		ids = shuffle(ids).slice(0, n);
 		const tw = [S.incl.size ? `+${S.incl.size} added` : '', S.excl.size ? `−${S.excl.size} removed` : ''].filter(Boolean).join(', ');
-		return { ids, label: `${yr} · ${n}`, msg: `${n} of ${pool.length} awards from ${yr}${tw ? ` (${tw} by clicking)` : ''}.` };
+		return { ids, label: `${yr || 'Picked awards'} · ${n}`, msg: `${n} of ${pool.length} awards${yr ? ` from ${yr}` : ''}${tw ? ` (${tw} by clicking)` : ''}.` };
 	}
 	$('#clear-clicks').addEventListener('click', () => { S.incl.clear(); S.excl.clear(); renderSetupGrid(); updateSetup(); });
 	function updateSetup() {
 		const r = buildSet();
 		$('#setup-summary').textContent = r.msg;
 		$('#start-btn').disabled = !r.ids.length;
+		$('#years-picked').textContent = S.years.size ? `Years: ${yearsText()}` : 'No years picked yet';
+		$('#years-clear').hidden = S.untouched || !S.years.size;
 		$('#clear-clicks').hidden = !(S.incl.size || S.excl.size);
 	}
 	function updateProgress() {
@@ -725,7 +766,7 @@
 
 	// ---------- init ----------
 	show('setup');
-	setRange(S.from, S.to);
+	setRange(S.from, S.to); S.untouched = true; updateSetup();
 	updateProgress();
 	window.__oscars = { S, Q, byId, checkPerson, checkFilm, checkRole, roleForms, nameForms, filmForms, PHOTOS };
 })();
