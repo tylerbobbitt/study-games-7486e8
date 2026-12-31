@@ -263,14 +263,14 @@
 	const respell = (() => {
 		const V2 = { 'eɪ': 'ay', 'aɪ': 'igh', 'aʊ': 'ow', 'ɔɪ': 'oy', 'oʊ': 'oh', 'əʊ': 'oh', 'eə': 'air', 'ɛə': 'air', 'ɪə': 'eer', 'ʊə': 'oor', 'ju': 0 };
 		// [with nothing after it, with a consonant after it]
-		const V1 = { i: ['ee', 'ee'], 'ɪ': ['ih', 'i'], 'ɨ': ['ih', 'i'], 'ᵻ': ['ih', 'i'], y: ['oo', 'oo'], e: ['eh', 'e'], 'ɛ': ['eh', 'e'], 'æ': ['a', 'a'], a: ['ah', 'a'], 'ɑ': ['ah', 'ah'], 'ɒ': ['ah', 'o'], 'ɔ': ['aw', 'aw'], o: ['oh', 'oh'], 'ʊ': ['uu', 'uu'], 'ɵ': ['uu', 'uu'], u: ['oo', 'oo'], 'ʉ': ['oo', 'oo'], 'ʌ': ['uh', 'u'], 'ɐ': ['uh', 'u'], 'ə': ['uh', 'u'], 'ɚ': ['ur', 'ur'], 'ɝ': ['ur', 'ur'], 'ɜ': ['ur', 'ur'] };
+		const V1 = { i: ['ee', 'ee'], 'ɪ': ['ih', 'i'], 'ɨ': ['ih', 'i'], 'ᵻ': ['ih', 'i'], y: ['oo', 'oo'], e: ['eh', 'e'], 'ɛ': ['eh', 'e'], 'æ': ['a', 'a'], a: ['ah', 'a'], 'ɑ': ['ah', 'ah'], 'ɒ': ['ah', 'o'], 'ɔ': ['aw', 'aw'], o: ['oh', 'oh'], 'ʊ': ['oo', 'oo'], 'ɵ': ['oo', 'oo'], u: ['oo', 'oo'], 'ʉ': ['oo', 'oo'], 'ʌ': ['uh', 'u'], 'ɐ': ['uh', 'u'], 'ə': ['uh', 'u'], 'ɚ': ['ur', 'ur'], 'ɝ': ['ur', 'ur'], 'ɜ': ['ur', 'ur'] };
 		const C2 = { 'tʃ': 'ch', 'dʒ': 'j' }, C1 = { 'ɹ': 'r', r: 'r', 'ɾ': 't', 'θ': 'th', 'ð': 'th', 'ʃ': 'sh', 'ʒ': 'zh', 'ŋ': 'ng', j: 'y', 'ɡ': 'g', g: 'g', x: 'kh', 'ɫ': 'l', 'ʍ': 'wh', 'ʧ': 'ch', 'ʤ': 'j' };
 		'bdfhklmnpstvwz'.split('').forEach(c => { C1[c] = c; });
 		const WITH_R = { i: 'eer', 'ɪ': 'eer', e: 'air', 'ɛ': 'air', 'æ': 'air', 'ɑ': 'ar', a: 'ar', 'ɒ': 'or', 'ɔ': 'or', o: 'or', 'oʊ': 'or', 'ʊ': 'oor', u: 'oor', 'ə': 'ur', 'ʌ': 'ur', 'ɚ': 'ur', 'ɝ': 'ur', 'ɜ': 'ur', 'aɪ': 'ire', 'eɪ': 'air', 'aʊ': 'our' };
-		const SHORT = new Set(['ɪ', 'ɛ', 'e', 'æ', 'ʌ', 'ʊ', 'ɑ', 'ɒ', 'a']);
+		const SHORT = new Set(['ɪ', 'ɛ', 'e', 'æ', 'ʌ', 'ə', 'ʊ', 'ɑ', 'ɒ', 'a']);
 		const starts = cs => { const c = cs.map(x => x.o).join(' '); return cs.length < 2 ? c !== 'ng' : /^(s [ptk]( [lry])?|s k w|s [lwmnf]|[pbkgf] [lr]|(t|d|th|sh) r|(t|d|k|g|th) w|[pbkgfvmnh] y|[td] y)$/.test(c); };
 		return text => {
-			let s = text.normalize('NFD').replace(/^[/[]|[/\]]$/g, '').replace(/[()͜͡ːˑʰʔ‿|]/g, '').replace(/\u0329/g, '=').replace(/[\u0300-\u036f\u02d0-\u02ff]/g, '').replace(/ɜɹ|ɝɹ/g, 'ɝ').trim();
+			let s = text.normalize('NFD').replace(/\([jɪ]\)/g, '').replace(/^[/[]|[/\]]$/g, '').replace(/[()͜͡ːˑʰʔ‿|]/g, '').replace(/\u0329/g, '=').replace(/[\u0300-\u036f\u02d0-\u02ff]/g, '').replace(/ɜɹ|ɝɹ/g, 'ɝ').trim();
 			if (/[,~]/.test(s)) s = s.split(/[,~]/)[0].trim();
 			const syl = []; let cur = null, on = [], stress = false, edge = false;
 			// consonants met since the last vowel go to the end of that syllable or the start of the next
@@ -294,12 +294,18 @@
 			}
 			if (!cur) return '';
 			cur.end.push(...on);
-			// a stressed short vowel takes the next consonant: ZEL-us, not ZEH-lus
-			syl.forEach((a, i) => { const b = syl[i + 1]; if (b && a.stress && !a.hard && !a.end.length && SHORT.has(a.v) && b.on.length && !(b.on.length > 1 && b.on[0].o !== 's' && b.on[1].o !== 'w')) a.end.push(b.on.shift()); });
+			syl.forEach((a, i) => {
+				const b = syl[i + 1]; if (!b || a.end.length || !b.on.length) return;
+				const r = b.on.length === 1 && b.on[0].o === 'r';
+				if (r && /r$/.test(V2[a.v] || '')) b.on = [];   // the r is already in "air", "eer"
+				// a stressed short vowel takes the next consonant (ZEL-us, not ZEH-lus), and any stressed vowel an r (WOR-ee-ur)
+				else if (a.stress && !a.hard && (SHORT.has(a.v) || (r && WITH_R[a.v]))) a.end.push(b.on.shift());
+			});
 			const parts = syl.map(a => {
 				let end = a.end.map(x => x.o), v;
 				if (end[0] === 'r' && WITH_R[a.v]) { v = WITH_R[a.v]; end = end.slice(1); }
-				else v = V2[a.v] || V1[a.v][end.length ? 1 : 0];
+				else if (end[0] === 'l' && a.v === 'ʊ') v = 'u';
+				else { v = V2[a.v] || V1[a.v][end.length ? 1 : 0]; if (end[0] === 'r' && /r$/.test(v)) end = end.slice(1); }
 				if (v === 'igh' && !a.on.length) v = 'eye';
 				const t = a.on.map(x => x.o).join('') + v + end.join('');
 				return a.stress && syl.length > 1 ? t.toUpperCase() : t;
