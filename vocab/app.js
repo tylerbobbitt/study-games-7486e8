@@ -15,15 +15,15 @@
 	const lib = read('library.v1', { books: {}, words: {} });
 	const prog = read('progress.v1', {});
 	const set = read('settings.v1', { game: 'mixed', count: 20, set: [] });
-	const saveLib = () => localStorage.setItem(P + 'library.v1', JSON.stringify(lib));
+	// `pick` (the main meaning) is saved beside `picks` so that a device still running the first version can use the words too
+	const mainPick = x => { const i = (x.picks || []).find(i => i !== 'own'); return i == null ? 0 : i; };
+	const saveLib = () => { Object.values(lib.words).forEach(x => { x.pick = mainPick(x); }); localStorage.setItem(P + 'library.v1', JSON.stringify(lib)); };
 	const saveProg = () => localStorage.setItem(P + 'progress.v1', JSON.stringify(prog));
 	const saveSet = () => localStorage.setItem(P + 'settings.v1', JSON.stringify(set));
 	const SET_SIZE = 10, POS = { n: 'noun', v: 'verb', a: 'adjective', r: 'adverb' };
 
 	// ---------- words ----------
 	const W = k => lib.words[k];
-	// words saved before you could choose several meanings
-	Object.values(lib.words).forEach(x => { if (!x.picks) { x.picks = x.own ? ['own'] : [x.pick || 0]; if (x.own) x.ownPos = (x.defs[x.pick] || x.defs[0] || [''])[0]; delete x.pick; } });
 	// one meaning: { id, pos, d, ex }
 	const sense = (k, id) => { const x = W(k); if (id === 'own') return x.own ? { id, pos: x.ownPos || '', d: x.own, ex: x.ownEx || '' } : null; const f = x.defs[id]; return f ? { id, pos: f[0], d: f[1], ex: f[3] || '' } : null; };
 	const senses = k => W(k).picks.map(id => sense(k, id)).filter(Boolean);   // the meanings in play
@@ -52,11 +52,22 @@
 	const mask = (w, d) => w.split(' ').filter(t => t.length > 3).reduce((s, t) => s.replace(/[\p{L}']+/gu, x => x.toLowerCase().startsWith(stemOf(t)) ? '____' : x), d);
 	const bestPick = (w, defs) => Math.max(0, defs.findIndex(d => !leaks(w, d[1])));
 
+	// Every word with a definition always has a main meaning in play, whichever version saved it
+	Object.values(lib.words).forEach(x => {
+		x.defs = x.defs || []; x.seen = x.seen || [];
+		if (!Array.isArray(x.picks)) { x.picks = x.own ? ['own'] : [x.pick]; if (x.own) x.ownPos = (x.defs[x.pick] || x.defs[0] || [''])[0]; }
+		else if (x.pick != null && x.pick !== mainPick(x)) x.picks = [x.pick];   // changed on a device with the first version
+		x.picks = x.picks.filter(i => i === 'own' ? x.own : x.defs[i]);
+		if (!x.picks.length) x.picks = x.own ? ['own'] : [bestPick(x.w, x.defs)];
+	});
+
 	// ---------- dictionary ----------
+	const pause = ms => new Promise(f => setTimeout(f, ms));
 	const files = {};
 	const shardOf = w => w.replace(/[^a-z]/g, '').slice(0, 2);
 	async function shard(k) {
-		if (!files[k]) files[k] = fetch('dict/' + k + '.json').then(r => { if (r.status === 404) return {}; if (!r.ok) throw new Error('dictionary'); return r.json(); });
+		const get = () => fetch('dict/' + k + '.json').then(r => { if (r.status === 404) return {}; if (!r.ok) throw new Error('dictionary'); return r.json(); });
+		if (!files[k]) files[k] = get().catch(() => pause(700).then(get)).catch(() => pause(2000).then(get));
 		try { return await files[k]; } catch (e) { delete files[k]; throw e; }
 	}
 	const inDict = async w => { const k = shardOf(w); if (!k) return null; const s = await shard(k); return Object.prototype.hasOwnProperty.call(s, w) ? s[w] : null; };
@@ -74,7 +85,6 @@
 		return out;
 	}
 	// Wiktionary: only the word or phrase is sent. One at a time, spaced out, and slower when it asks for that
-	const pause = ms => new Promise(f => setTimeout(f, ms));
 	let lastAsk = 0;
 	async function askWiktionary(word) {
 		for (const wait of [0, 5000, 15000, 30000]) {
@@ -237,7 +247,7 @@
 		finding = false;
 	}
 	let busy = false, message = '', bad = false;
-	const say = (t, isBad) => { message = t; bad = !!isBad; const m = $('.msg'); if (m) { m.textContent = t; m.className = 'msg' + (bad ? ' bad' : ''); } };
+	const say = (t, isBad) => { message = t; bad = !!isBad; const m = $('section:not([hidden]) .panel > .msg'); if (m) { m.textContent = t; m.className = 'msg' + (bad ? ' bad' : ''); } };
 	async function importFiles(list) {
 		if (busy || !list.length) return;
 		busy = true; show('words');
@@ -257,24 +267,30 @@
 				}
 				saveLib(); saveProg(); saveSet();
 				open.add(id);
-				const off = [...keys].filter(k => !W(k).on).length, many = [...keys].filter(k => W(k).on && W(k).defs.length > 1).length;
-				done.push(`${title}: ${plural(keys.size, 'word')} found${fresh < keys.size ? ` (${fresh} new)` : ''}${off ? `, ${off} switched off` : ''}. Left out ${plural(s.passages, 'longer passage')} and ${plural(s.notes, 'note')}.${many ? ' Each word is ready to play with its main meaning. To add another meaning, tap the word (optional).' : ''}`);
+				const off = [...keys].filter(k => !W(k).on).length, failed = [...keys].filter(k => W(k).look === 'retry' && !defOf(k)).length, many = [...keys].filter(k => W(k).on && W(k).defs.length > 1).length;
+				done.push(`${title}: ${plural(keys.size, 'word')} found${fresh < keys.size ? ` (${fresh} new)` : ''}${off ? `, ${off} switched off` : ''}. Left out ${plural(s.passages, 'longer passage')} and ${plural(s.notes, 'note')}.${failed ? ` ${plural(failed, 'word')} couldn't be looked up (connection problem). The game tries again by itself when it's online.` : ''}${many ? ' Each word is ready to play with its main meaning. To add another meaning, tap the word (optional).' : ''}`);
 			}
 		} catch (e) { fail += "Something went wrong reading that file: " + e.message; }
 		busy = false;
 		say([...done, fail].filter(Boolean).join(' '), !done.length);
 		renderWords(); findSentences();
 	}
-	async function retryLookups(keys) {
-		if (busy) return; busy = true;
+	const unread = () => Object.keys(lib.words).filter(k => W(k).look === 'retry');
+	async function retryLookups() {
+		const keys = unread();
+		if (busy || !keys.length) return; busy = true;
 		for (const k of keys) {
 			say(`Looking up ${W(k).w}…`);
 			const bk = Object.values(lib.books).find(b => b.words.includes(k)); if (bk) await addWord(bk, W(k).w);
 		}
 		busy = false; saveLib(); saveProg(); saveSet();
-		const left = Object.values(lib.words).filter(x => x.look === 'retry').length;
-		say(left ? `Still couldn't look up ${plural(left, 'word')}. Check your connection.` : 'Done.', !!left); renderWords();
+		const left = unread().length;
+		say(left ? `Still couldn't look up ${plural(left, 'word')}. Check your connection.` : 'All words looked up.', !!left);
+		// show the result, unless you're in the middle of typing something
+		if (!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) ['learn', 'review', 'words'].forEach(v => { if (!$('#view-' + v).hidden) ({ learn: renderLearn, review: renderReview, words: refresh })[v](); });
+		findSentences();
 	}
+	window.addEventListener('online', () => retryLookups());
 
 	// ---------- the questions ----------
 	const norm = s => s.toLowerCase().replace(/[^a-z]/g, '');
@@ -434,7 +450,9 @@
 	}
 	const upload = '<button class="btn-primary start" data-upload>Upload a Kindle notebook</button>';
 	const HOW = 'On your iPad: open the book in the Kindle app, open its notebook, tap share, then Export Notebook. Save or send yourself the .html file and upload it here.';
-	const empty = () => Object.keys(lib.words).length ? '<div class="panel"><h2>No words switched on</h2><p class="hint">Tick some words, or add definitions, under Words &amp; Progress.</p></div>'
+	const empty = () => Object.keys(lib.words).length ? (unread().some(k => W(k).on)
+			? `<div class="panel"><h2>Getting definitions</h2><p class="hint">Your words are here, but their definitions haven't loaded on this device yet. This needs a connection.</p><p class="msg${bad ? ' bad' : ''}">${esc(message)}</p><button class="btn-primary start" data-reload>Try again</button></div>`
+			: '<div class="panel"><h2>No words switched on</h2><p class="hint">Tick some words under Words &amp; Progress.</p></div>')
 		: `<div class="panel"><h2>Start with a book</h2><p class="hint">${HOW}</p>${upload}<p class="hint" style="margin:0.7rem 0 0">Or add words yourself in the Custom book under Words &amp; Progress.</p></div>`;
 	function renderLearn() {
 		const ks = currentSet(), all = active();
@@ -495,7 +513,7 @@
 			+ books.map(([id, b]) => `<details class="panel book" data-book="${esc(id)}" ${open.has(id) ? 'open' : ''}><summary><div class="book-top"><span class="book-title">${esc(b.title)}${b.author ? ` <span class="muted">· ${esc(b.author)}</span>` : ''}</span><span class="book-on">${b.words.length ? `${b.words.filter(k => W(k).on).length} of ${b.words.length} on` : 'Add your own words'}</span></div>${b.words.length ? bars(b.words) : ''}</summary>
 				${open.has(id) ? `${id === CUSTOM ? finder() : ''}<div class="book-tools row" ${b.words.length ? '' : 'hidden'}><button class="btn-secondary" data-all="1">All on</button><button class="btn-secondary" data-all="0">All off</button>${id === CUSTOM ? '' : '<form class="add"><input type="search" placeholder="Add a word" aria-label="Add a word" autocapitalize="off" autocomplete="off"><button class="btn-secondary">Add</button></form>'}<button class="btn-link" data-delbook>${id === CUSTOM ? 'Remove all' : 'Delete book'}</button></div>
 				${b.words.slice().sort((a, c) => a.localeCompare(c)).map(k => wordRow(k, id)).join('')}` : ''}</details>`).join('');
-		if ($('#retry')) $('#retry').addEventListener('click', () => retryLookups(retry));
+		if ($('#retry')) $('#retry').addEventListener('click', () => retryLookups());
 	}
 	// your own wording takes over when you first write it; the others can be ticked again beside it
 	function setOwn(k, text) {
@@ -682,6 +700,7 @@
 		$('#page').scrollTop = 0;
 	}
 	$('#main-tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) show(b.dataset.view); });
+	document.addEventListener('click', e => { if (e.target.closest('[data-reload]')) retryLookups(); });
 	document.addEventListener('click', e => { if (e.target.closest('[data-upload]') && !busy) $('#file').click(); });
 	$('#file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; importFiles(f); });
 	const page = $('#page');
@@ -689,6 +708,6 @@
 	page.addEventListener('dragleave', () => page.classList.remove('drop'));
 	page.addEventListener('drop', e => { page.classList.remove('drop'); if (X) return; e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 	show(Object.keys(lib.words).length ? 'learn' : 'words');
-	findSentences();
+	if (unread().length) retryLookups(); else findSentences();
 	window.__vocab = { findSentences, senses, sense, wantsEx, lib, prog, set, options, active, lookup, parseHTML, parseCSV, sift, importFiles, askLimit, leaks, mask, get X() { return X; } };
 })();
