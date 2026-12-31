@@ -1,7 +1,7 @@
 {
 	"name": "Study Games",
 	"short_name": "Study Games",
-	"description": "World capitals, Oscars and Chicago streets trainers.",
+	"description": "World capitals, Oscars, vocabulary and more.",
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",

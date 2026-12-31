@@ -20,7 +20,7 @@
 	const ours = k => PREFIXES.some(p => k.startsWith(p));
 	const appsIn = keys => [...new Set(keys.map(k => k.split('.')[0].replace('Trainer', '')))];
 	const nameOf = a => ({ capitals: 'World Capitals', oscars: 'Oscars', chicago: 'Chicago Streets', presidents: 'Presidents', sports: 'Sports Champions',
-		states: 'US States', parks: 'National Parks', landmarks: 'World Landmarks', cities: 'World Cities', elements: 'Periodic Table' }[a] || a);
+		states: 'US States', parks: 'National Parks', landmarks: 'World Landmarks', cities: 'World Cities', elements: 'Periodic Table', vocab: 'Vocab' }[a] || a);
 
 	async function makeCode() {
 		const data = {};

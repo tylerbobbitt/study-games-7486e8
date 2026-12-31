@@ -1,0 +1,63 @@
+/* one scrolling column: this game has no map or picture beside it */
+#page { height: 100vh; overflow-y: auto; }
+@supports (height: 100dvh) { #page { height: 100dvh; } }
+.col { max-width: 760px; margin: 0 auto; padding: calc(1.6rem + env(safe-area-inset-top)) calc(1.2rem + env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) calc(1.2rem + env(safe-area-inset-left)); }
+.main-tabs { margin: 0.4rem 0 1rem; }
+section[hidden] { display: none; }
+.credit { color: var(--muted); font-size: 0.7rem; opacity: 0.8; margin: 1.5rem 0 0; }
+.playing .credit, .playing .main-tabs, .playing .subtitle, .playing .sync-pill, .playing .xfer-open { display: none; }
+.panel h2 { margin-bottom: 0.5rem; }
+.seg { margin-bottom: 0.2rem; }
+.start { margin-top: 1rem; width: 100%; min-height: 44px; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+/* the set of ten */
+.set-list { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+.set-list li { padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; line-height: 1.4; }
+.set-list li:last-child { border-bottom: 0; }
+.set-list .tick { color: var(--good); }
+
+/* cards and questions */
+.card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 0.8rem; padding: 1.6rem 1.2rem; margin: 0.8rem 0 1rem; text-align: center; }
+.card .word { font-size: clamp(1.5rem, 6vw, 2.1rem); font-weight: 700; color: var(--accent-2); overflow-wrap: anywhere; }
+.card .pos { color: var(--muted); font-style: italic; font-size: 0.85rem; margin-top: 0.15rem; }
+.card .def { font-size: clamp(1.05rem, 4vw, 1.3rem); line-height: 1.45; margin-top: 0.8rem; }
+.card .def:first-child { margin-top: 0; }
+.card .extra { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin-top: 0.8rem; }
+.mc-options.defs { grid-template-columns: 1fr; }
+.mc-options.defs .mc-option { text-align: left; padding: 0.7rem 0.8rem; line-height: 1.4; }
+.mc-options .mc-option { min-height: 44px; font-size: 0.92rem; }
+.mc-option .tag { display: block; font-size: 0.76rem; margin-top: 0.2rem; opacity: 0.8; font-weight: 400; }
+.mc-option.correct .tag, .mc-option.wrong .tag { opacity: 1; }
+@media (max-width: 420px) { .mc-options.words { grid-template-columns: 1fr 1fr; } }
+
+/* books */
+.book { padding: 0; overflow: hidden; }
+.book > summary { list-style: none; cursor: pointer; padding: 0.9rem 1rem; }
+.book > summary::-webkit-details-marker { display: none; }
+.book-top { display: flex; gap: 0.5rem; align-items: baseline; }
+.book-top::before { content: '▸'; color: var(--muted); transition: transform .15s; }
+.book[open] .book-top::before { transform: rotate(90deg); }
+.book-title { font-weight: 600; font-size: 0.95rem; line-height: 1.35; }
+.book-on { margin-left: auto; white-space: nowrap; color: var(--muted); font-size: 0.8rem; }
+.bars { display: grid; grid-template-columns: auto 1fr auto; gap: 0.3rem 0.6rem; align-items: center; margin-top: 0.6rem; font-size: 0.76rem; color: var(--muted); }
+.bar { height: 7px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; }
+.bar.l i { background: var(--accent); } .bar.t i { background: var(--good); }
+.book-tools { padding: 0.6rem 1rem; border-top: 1px solid var(--border); }
+.word-row { display: flex; gap: 0.7rem; padding: 0.6rem 1rem; border-top: 1px solid var(--border); }
+.word-row input[type=checkbox] { width: 20px; height: 20px; margin: 0.1rem 0 0; flex: none; accent-color: var(--accent); }
+.word-main { flex: 1; min-width: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.word-row.off .word-main { opacity: 0.5; }
+.word-main b { font-size: 0.92rem; }
+.word-main .d { display: block; font-size: 0.83rem; line-height: 1.4; margin-top: 0.1rem; }
+.word-main .m { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 0.15rem; }
+.need { color: var(--accent-2); }
+.edit { padding: 0.2rem 1rem 0.9rem 3rem; font-size: 0.85rem; }
+.edit label { display: flex; gap: 0.5rem; padding: 0.3rem 0; line-height: 1.4; cursor: pointer; }
+.edit textarea { width: 100%; min-height: 3.4rem; margin: 0.3rem 0 0.5rem; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.5rem 0.6rem; font: inherit; font-size: 16px; resize: vertical; }
+.add { display: flex; gap: 0.5rem; flex: 1 1 220px; }
+.add input { flex: 1; min-width: 0; min-height: 36px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.4rem 0.6rem; font-size: 16px; }
+.drop { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.msg { font-size: 0.86rem; line-height: 1.5; margin: 0.7rem 0 0; } .msg:empty { display: none; } .msg.bad { color: var(--bad); }
+.playing header { margin-bottom: 0.8rem; }

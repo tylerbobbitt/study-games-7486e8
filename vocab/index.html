@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Vocab Trainer</title>
+	<link rel="manifest" href="../manifest.webmanifest">
+	<meta name="theme-color" content="#20052e">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black">
+	<meta name="apple-mobile-web-app-title" content="Study Games">
+	<link rel="apple-touch-icon" href="../icons/icon-180.png">
+	<script src="web.js"></script>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+	<link href='style.css' rel='stylesheet' />
+	<link href='vocab.css' rel='stylesheet' />
+	<script src='more.js'></script>
+	<script src='sync.js' data-prefix='vocabTrainer.'></script>
+	<script src='transfer.js' data-prefix='vocabTrainer.'></script>
+	<script src='random.js'></script>
+	<link href="web.css" rel="stylesheet" />
+</head>
+<body>
+	<div id="page"><div class="col">
+		<header>
+				<a class="web-home" href="../">◀ All games</a>
+			<h1>Vocab Trainer</h1>
+			<p class="subtitle">The words you highlighted on your Kindle.</p>
+			<div class="tabs main-tabs" id="main-tabs">
+				<button class="tab" data-view="learn">Learn</button>
+				<button class="tab" data-view="review">Review</button>
+				<button class="tab" data-view="words">Words &amp; Progress</button>
+			</div>
+		</header>
+
+		<section id="view-learn" hidden></section>
+		<section id="view-review" hidden></section>
+		<section id="view-words" hidden></section>
+		<section id="view-play" hidden></section>
+		<section id="view-done" hidden></section>
+
+		<input type="file" id="file" accept=".html,.htm,.csv,text/html,text/csv" multiple hidden>
+		<p class="credit">Definitions: WordNet 3.0 © Princeton University, and Wiktionary (CC BY-SA) for words it lacks.</p>
+	</div></div>
+	<script src="app.js"></script>
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
+</body>
+</html>
