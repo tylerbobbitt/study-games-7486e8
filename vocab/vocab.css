@@ -1,18 +1,24 @@
 /* forest colors, for this game only (the other games keep style.css's purple)
-   greens 4B6B3C, 3A4928; accents 3B2E1E, 907A48, D4BF88, E6DEB9 */
+   1F3B2C dark, 3E6B3E green, 86A86B light green, C8C2A5 sand, 4B3A2A brown; text is white or black */
 :root {
-	--bg: #4B6B3C; --panel: #3A4928; --panel-2: #435A32;
-	--text: #E6DEB9; --muted: #DDCFA1; --accent: #D4BF88; --accent-2: #D4BF88;
-	--good: #B5DB93; --bad: #F2A48E; --border: rgba(212, 191, 136, 0.28); --ink: #3B2E1E;
+	--bg: #1F3B2C; --panel: #3E6B3E; --panel-2: #1F3B2C;
+	--text: #fff; --muted: rgba(255, 255, 255, 0.88); --accent: #C8C2A5; --accent-2: #fff;
+	--good: #86A86B; --bad: #E58A76; --border: rgba(31, 59, 44, 0.75);
 }
-body .tab.active, body .btn-primary, body .seg-btn.active, body .xfer-row .xfer-main, body .sync-banner .main { color: var(--ink); }
-body .btn-secondary, body .mc-option, body .tab:not(.active), body .seg-btn:not(.active) { border-color: #907A48; }
-body ::placeholder { color: var(--muted); opacity: 0.85; }
+body .tab.active, body .seg-btn.active { color: #000; }
+body .btn-primary, body .xfer-row .xfer-main, body .sync-banner .main { background: #86A86B; color: #000; }
+body .mc-option.correct, body .mc-option.wrong { color: #000; }
+body .tab:not(.active) { background: #3E6B3E; }
+body .btn-secondary { background: #1F3B2C; border-color: #1F3B2C; }
+body .mc-option:not(.correct):not(.wrong) { border-color: #86A86B; }
+body .card { background: #4B3A2A; border-color: #1F3B2C; }
+body .btn-link, body .sync-card a, body .feedback.good, body .feedback.bad, body .set-list .tick, body .badge, body .xfer-status { color: #fff; }
+body .badge { border-color: #C8C2A5; }
+body .msg.bad, body .xfer-status.bad { color: #FFD9CF; }
+body .sync-pill, body .xfer-open, body .web-home, body .subtitle, body .credit { color: #fff; opacity: 1; }
+body .sync-pill:not(.ok):not(.bad)::before { background: #C8C2A5; }
+body ::placeholder { color: var(--muted); opacity: 0.75; }
 body .mc-option .num { color: inherit; opacity: 0.85; }
-body .card { background: #3B2E1E; border-color: #907A48; }
-body .bar, body .qbar { background: #3B2E1E; }
-body .sync-pill, body .xfer-open, body .web-home, body .subtitle, body .credit { color: var(--text); opacity: 1; }
-body .sync-pill:not(.ok):not(.bad)::before { background: #D4BF88; }
 
 /* one scrolling column: this game has no map or picture beside it */
 #page { height: 100vh; overflow-y: auto; }
