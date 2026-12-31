@@ -413,7 +413,7 @@
 	const wantFilm = q => S.nameFilm && isActing(q);
 
 	function nextQuestion() {
-		S.answered = false; S.mcStep = 0; S.mcPick = null;
+		S.answered = false; S.mcStep = 0; S.mcPick = null; S.turn = (S.turn || 0) + 1;
 		const q = byId[S.queue[S.idx]];
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
 		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
@@ -466,8 +466,8 @@
 		buttons.forEach(b => { b.disabled = true; if (b.dataset.ok) b.classList.add('correct'); });
 		if (!o.ok) btn.classList.add('wrong');
 		if (S.mcStep === 0 && wantFilm(q)) {
-			S.mcPick = o;
-			setTimeout(() => { S.mcStep = 1; renderOptions(q); }, o.ok ? 450 : 1100);
+			S.mcPick = o; const turn = S.turn;
+			setTimeout(() => { if (S.turn !== turn) return; S.mcStep = 1; renderOptions(q); }, o.ok ? 450 : 1100);
 			return;
 		}
 		if (S.mcStep === 1) {
@@ -530,6 +530,11 @@
 		if (S.idx < S.queue.length - 1) { S.idx++; nextQuestion(); } else showSummary();
 	}
 	$('#next-btn').addEventListener('click', advance);
+	window.addSkip($('#next-btn'), () => {
+		if (S.answered) return;
+		S.queue = S.queue.filter((_, i) => i !== S.idx);
+		if (S.idx < S.queue.length) nextQuestion(); else if (S.results.length) showSummary(); else exitToSetup();
+	});
 	document.addEventListener('keydown', e => {
 		if (S.screen !== 'play') return;
 		if (e.key === 'Enter' && S.answered && !e.repeat && document.activeElement !== $('#next-btn')) { e.preventDefault(); advance(); return; }

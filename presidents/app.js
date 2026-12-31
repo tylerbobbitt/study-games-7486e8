@@ -420,6 +420,16 @@
 		if (S.idx < S.queue.length - 1) { S.idx++; nextQuestion(); } else showSummary();
 	}
 	$('#next-btn').addEventListener('click', advance);
+	window.addSkip($('#next-btn'), () => {
+		if (S.answered || S.stepBusy) return;
+		if (S.step > 0) {   // a bonus question: the president's answer already counted, only the bonus goes
+			S.steps.splice(S.step, 1);
+			if (S.step < S.steps.length) askStep(); else { finishQuestion(); advance(); }
+			return;
+		}
+		S.queue = S.queue.filter((_, i) => i !== S.idx);
+		if (S.idx < S.queue.length) nextQuestion(); else if (S.results.length) showSummary(); else exitToSetup();
+	});
 	document.addEventListener('keydown', e => {
 		if (S.screen !== 'play') return;
 		if (e.key === 'Enter' && S.answered && !e.repeat && document.activeElement !== $('#next-btn')) { e.preventDefault(); advance(); return; }

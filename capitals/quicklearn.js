@@ -572,7 +572,7 @@ window.QuickLearn = function (A) {
 		snapshot = null;   // "exit without saving" has nothing to undo here
 		X = {
 			type: 'practice', practice: true, deep: false, phase: null, queue: [], cur: null, answered: false,
-			reviews: [], dueAtStart: new Set(), pool: [], drawLeft: 0, drawn: 0, recent: [], asked: {}, styles: null,
+			reviews: [], dueAtStart: new Set(), pool: [], drawLeft: 0, drawn: 0, recent: [], asked: {}, skipped: new Set(), styles: null,
 			placement: [], newIds: [], fix: [], list,
 			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
 			firstTry: {}, done: 0, total: list.length
@@ -597,7 +597,7 @@ window.QuickLearn = function (A) {
 		X = {
 			type, deep, phase: null, queue: [], cur: null, answered: false, wantTyping: false,
 			reviews: shuffle(reviews), dueAtStart: new Set(reviews.concat(pool).filter(id => st.items[id].due <= t)),
-			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {},
+			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {}, skipped: new Set(),
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
 			placement: fresh.filter(id => A.isLearned(id)), newIds: fresh.filter(id => !A.isLearned(id)), fix: [],
 			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
@@ -645,7 +645,8 @@ window.QuickLearn = function (A) {
 		const times = id => X.asked[id] || 0;
 		// each time it's asked it gets less likely: slightly if you've missed it this session, half as likely if not
 		const again = id => Math.pow(X.stats.missed.has(id) ? 0.8 : 0.5, times(id));
-		let open = X.pool.filter(id => times(id) < X.limit);
+		let open = X.pool.filter(id => times(id) < X.limit && !X.skipped.has(id));
+		if (!open.length) return null;   // everything left was skipped
 		// a small pool that barely covers the session: go round it evenly while there are more questions left than items
 		// (otherwise the session could end on the same question back to back)
 		const spare = open.reduce((n, id) => n + X.limit - times(id), 0) - X.drawLeft;
@@ -674,7 +675,7 @@ window.QuickLearn = function (A) {
 		finish();
 	}
 	function nextStep() {
-		if (!X.queue.length && X.phase === 'review' && X.drawLeft > 0) X.queue.push(drawNext());
+		if (!X.queue.length && X.phase === 'review' && X.drawLeft > 0) { const q = drawNext(); if (q) X.queue.push(q); else { X.total -= X.drawLeft; X.drawLeft = 0; } }
 		if (!X.queue.length) return nextPhase();
 		X.cur = X.queue.shift(); X.answered = false;
 		const { id, kind, style } = X.cur;
@@ -890,6 +891,22 @@ window.QuickLearn = function (A) {
 		grade(r.ok, r.ok === 'near' ? Typo.note(val) : !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '');
 	}
 	$('.ql-next').addEventListener('click', () => { if (X && X.answered) nextStep(); });
+	// Skip: the question goes away as if it was never asked. A review draws another one in its place
+	function skipCur() {
+		if (!X || X.answered || !X.cur) return;
+		const { id, kind } = X.cur;
+		if (kind === 'review') { X.asked[id]--; X.recent.pop(); X.drawn--; X.drawLeft++; X.skipped.add(id); }
+		else {
+			X.total--;
+			if (kind === 'mc') {   // a new one you skip stays new, and isn't asked for typing either
+				X.newIds = X.newIds.filter(i => i !== id);
+				const n = X.queue.length; X.queue = X.queue.filter(q => !(q.id === id && q.kind === 'recall')); X.total -= n - X.queue.length;
+			}
+			if (kind === 'practice' && !(id in X.firstTry)) X.list = X.list.filter(m => m.id !== id);
+		}
+		nextStep();
+	}
+	window.addSkip($('.ql-next'), skipCur, () => !!(X && X.cur && !X.answered && X.cur.kind !== 'offer' && X.cur.kind !== 'study'));
 	document.addEventListener('keydown', e => {
 		if (!X || $('.ql-session').hidden || A.root.hidden || !$('.ql-exit-box').hidden) return;
 		if (e.key === 'Enter' && X.answered && !e.repeat && document.activeElement !== $('.ql-next')) { e.preventDefault(); nextStep(); return; }

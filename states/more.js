@@ -1,6 +1,18 @@
 /* askUser(message) → Promise<boolean>: a yes/no question. Uses the browser's confirm() unless the page
    provides window.webConfirm (the online version, where confirm() is blocked). */
 window.askUser = msg => (window.webConfirm ? window.webConfirm(msg) : Promise.resolve(window.confirm(msg)));
+/* addSkip(nextButton, skip, can): a Skip button beside a game's Next button, there while a question is waiting for an
+   answer (Next hidden). Skipping drops the question as if it was never asked: no score, no stats. */
+window.addSkip = (next, skip, can) => {
+	if (!next) return;
+	const b = document.createElement('button');
+	b.type = 'button'; b.className = 'btn-secondary skip-btn'; b.textContent = 'Skip'; b.title = "Drop this question. It doesn't count.";
+	next.after(b);
+	const sync = () => { b.hidden = !next.hidden || !!(can && !can()); };
+	b.addEventListener('click', () => { if (!b.hidden) { skip(); sync(); } });
+	new MutationObserver(sync).observe(next, { attributes: true, attributeFilter: ['hidden'] });
+	sync();
+};
 /* Collapsible "More options" sections (<details class="more">). The closed summary line shows the
    current choices inside it, so you can see the defaults without opening it.
    Inside a section: every .seg contributes its active button's label (or data-sum on the button);

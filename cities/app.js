@@ -496,6 +496,11 @@
 		G.idx++;
 		if (G.idx >= G.queue.length) showSummary(); else nextQuestion();
 	});
+	window.addSkip($('#next-btn'), () => {
+		if (G.answered) return;
+		G.queue = G.queue.filter((_, i) => i !== G.idx);
+		if (G.idx < G.queue.length) nextQuestion(); else if (G.results.length) showSummary(); else { show('setup'); updateSetup(); }
+	});
 	document.addEventListener('keydown', e => {
 		if (G.screen !== 'play') return;
 		if (e.key === 'Enter' && G.answered && !$('#next-btn').hidden && document.activeElement !== $('#next-btn')) { e.preventDefault(); $('#next-btn').click(); }
@@ -727,6 +732,15 @@
 		M.idx++;
 		if (M.idx < M.pairs.length) return miniQuestion();
 		$('#mini-play').hidden = true; $('#mini-done').hidden = false; $('#main-tabs').hidden = false;
+		$('#mini-done-score').textContent = `${M.right} / ${M.pairs.length}`;
+	});
+	window.addSkip($('#mini-next'), () => {
+		if (M.answered) return;
+		M.pairs = M.pairs.filter((_, i) => i !== M.idx);
+		if (M.idx < M.pairs.length) return miniQuestion();
+		$('#main-tabs').hidden = false;
+		if (!M.pairs.length) return openMini();
+		$('#mini-play').hidden = true; $('#mini-done').hidden = false;
 		$('#mini-done-score').textContent = `${M.right} / ${M.pairs.length}`;
 	});
 	$('#mini-exit').addEventListener('click', () => { $('#main-tabs').hidden = false; openMini(); });

@@ -1,8 +1,8 @@
 /* Vocab Trainer: words highlighted on a Kindle, turned into multiple-choice games.
    library.v1   { books: { id: {title, author, added, words: [key]} }, words: { key: {w, on, defs: [[pos, text, source, example]], picks, own, ownPos, ownEx, note, from, seen, look} } }
-                picks = the meanings used in the games (positions in defs, or 'own' for your own wording); ex = 1 once example sentences were looked for; look = 'ok' | 'none' (no definition found) | 'retry' (offline)
+                picks = the meanings used in the games (positions in defs, or 'own' for your own wording); ex = 1 once example sentences were looked for; ipa = how it's said ('' = none found); look = 'ok' | 'none' (no definition found) | 'retry' (offline)
    progress.v1  { key: { ln, lr, tn, tr, learned, h, lw } }   learn / review counts, learned = finished in a Learn session, h = recent answers '1'/'0'
-   settings.v1  { game, count, set: [keys of the current ten] } */
+   settings.v1  { game, count, set: [keys of the current ten], daily: { date, words, tests: [[right, asked]], learned } } */
 (function () {
 	'use strict';
 	const $ = s => document.querySelector(s);
@@ -14,7 +14,7 @@
 	const read = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(P + k)) || {}); } catch (e) { return d; } };
 	const lib = read('library.v1', { books: {}, words: {} });
 	const prog = read('progress.v1', {});
-	const set = read('settings.v1', { game: 'mixed', count: 20, set: [] });
+	const set = read('settings.v1', { game: 'mixed', count: 20, set: [], daily: null });
 	// `pick` (the main meaning) is saved beside `picks` so that a device still running the first version can use the words too
 	const mainPick = x => { const i = (x.picks || []).find(i => i !== 'own'); return i == null ? 0 : i; };
 	const saveLib = () => { Object.values(lib.words).forEach(x => { x.pick = mainPick(x); }); localStorage.setItem(P + 'library.v1', JSON.stringify(lib)); };
@@ -215,6 +215,7 @@
 		delete prog[a];
 		Object.values(lib.books).forEach(bk => { bk.words = [...new Set(bk.words.map(k => k === a ? b : k))]; });
 		set.set = set.set.map(k => k === a ? b : k);
+		if (set.daily) set.daily.words = [...new Set(set.daily.words.map(k => k === a ? b : k))];
 	}
 	// Example sentences for the meanings in play that have none yet: the dictionary first, then Wiktionary
 	const STOP = new Set('a an the of to or and in on by for with from as is be being been that which who whom whose this these those it its at not no something someone somebody one person thing things state act quality having used especially any other into than more very often etc'.split(' '));
@@ -246,6 +247,56 @@
 		} catch (e) { /* offline or busy: tried again next time */ }
 		finding = false;
 	}
+	// ---------- how words are said ----------
+	// The spelling-out comes from Wiktionary, many words in one request; the voice is the device's own
+	const single = w => !/\s/.test(w);
+	function ipaOf(text) {
+		const en = (text.split(/^==\s*English\s*==\s*$/m)[1] || '').split(/^==[^=]/m)[0];
+		const found = [];
+		en.split('\n').forEach(line => (line.match(/\{\{IPA\|en\|[^{}]*\}\}/g) || []).forEach(t => {
+			const forms = t.slice(2, -2).split('|').slice(2).map(a => a.replace(/<[^>]*>/g, '').trim()).filter(a => /^[/[].+[/\]]$/.test(a));
+			if (forms.length) found.push([/\b(US|GA|GenAm|General American|North America)\b/.test(line), forms.find(f => f[0] === '/') || forms[0]]);
+		}));
+		return (found.find(f => f[0]) || found[0] || [0, ''])[1];
+	}
+	let sounding = false;
+	async function findSounds() {
+		if (sounding) return; sounding = true;
+		try {
+			for (;;) {
+				const ks = Object.keys(lib.words).filter(k => W(k).ipa == null && single(W(k).w) && (defOf(k) || W(k).look === 'ok')).slice(0, 20);
+				if (!ks.length) break;
+				const byTitle = {}; ks.forEach(k => { byTitle[W(k).w] = k; });
+				const r = await fetch('https://en.wiktionary.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&format=json&formatversion=2&origin=*&titles=' + encodeURIComponent(ks.map(k => W(k).w).join('|')), { credentials: 'omit', referrerPolicy: 'no-referrer' });
+				if (!r.ok) throw new Error('wiktionary');
+				const j = await r.json(); if (!j.query) throw new Error('wiktionary');
+				const from = Object.fromEntries((j.query.normalized || []).map(n => [n.to, n.from]));
+				let got = 0;
+				(j.query.pages || []).forEach(pg => {
+					const k = byTitle[from[pg.title] || pg.title]; if (!k || !W(k)) return;
+					if (pg.missing) { W(k).ipa = ''; got++; return; }
+					if (!pg.revisions) return;   // left out of a long answer: asked again in the next round
+					W(k).ipa = ipaOf(pg.revisions[0].slots.main.content); got++;
+				});
+				if (!got) break;
+				saveLib();
+				await pause(1200);
+			}
+		} catch (e) { /* offline or busy: tried again next time */ }
+		sounding = false;
+		if (!$('#view-words').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !busy) refresh();
+	}
+	const canSay = 'speechSynthesis' in window;
+	function say1(w) {
+		const u = new SpeechSynthesisUtterance(w), vs = speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang));
+		u.lang = 'en-US'; u.rate = 0.85; const v = vs.find(x => /samantha/i.test(x.name)) || vs.find(x => x.default) || vs[0]; if (v) u.voice = v;
+		speechSynthesis.cancel(); speechSynthesis.speak(u);
+	}
+	const ipa = k => W(k).ipa && single(W(k).w) ? `<span class="ipa">${esc(W(k).ipa)}</span>` : '';
+	const hear = k => canSay && single(W(k).w) ? `<button type="button" class="hear" data-say="${esc(W(k).w)}" aria-label="Hear ${esc(W(k).w)}" title="Hear it">🔊</button>` : '';
+	document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) say1(b.dataset.say); });
+	const lookMore = () => { findSentences(); findSounds(); };
+
 	let busy = false, message = '', bad = false;
 	const say = (t, isBad) => { message = t; bad = !!isBad; const m = $('section:not([hidden]) .panel > .msg'); if (m) { m.textContent = t; m.className = 'msg' + (bad ? ' bad' : ''); } };
 	async function importFiles(list) {
@@ -273,7 +324,7 @@
 		} catch (e) { fail += "Something went wrong reading that file: " + e.message; }
 		busy = false;
 		say([...done, fail].filter(Boolean).join(' '), !done.length);
-		renderWords(); findSentences();
+		renderWords(); lookMore();
 	}
 	const unread = () => Object.keys(lib.words).filter(k => W(k).look === 'retry');
 	async function retryLookups() {
@@ -287,10 +338,10 @@
 		const left = unread().length;
 		say(left ? `Still couldn't look up ${plural(left, 'word')}. Check your connection.` : 'All words looked up.', !!left);
 		// show the result, unless you're in the middle of typing something
-		if (!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) ['learn', 'review', 'words'].forEach(v => { if (!$('#view-' + v).hidden) ({ learn: renderLearn, review: renderReview, words: refresh })[v](); });
-		findSentences();
+		if (!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) ['daily', 'learn', 'review', 'words'].forEach(v => { if (!$('#view-' + v).hidden) ({ daily: renderDaily, learn: renderLearn, review: renderReview, words: refresh })[v](); });
+		lookMore();
 	}
-	window.addEventListener('online', () => retryLookups());
+	window.addEventListener('online', () => { if (unread().length) retryLookups(); else lookMore(); });
 
 	// ---------- the questions ----------
 	const norm = s => s.toLowerCase().replace(/[^a-z]/g, '');
@@ -313,7 +364,7 @@
 
 	let X = null;   // the session: { mode: 'learn' | 'review' | 'practice', … }
 	const askLimit = (want, n) => Math.max(1, Math.round(want * 0.1), Math.ceil(want / Math.max(n, 1)));
-	const newSession = o => Object.assign({ n: 0, right: 0, results: [], missed: new Set(), missedSenses: [], asked: {}, turn: {}, last: null, cur: null, answered: false }, o);
+	const newSession = o => Object.assign({ n: 0, right: 0, results: [], missed: new Set(), missedSenses: [], asked: {}, turn: {}, skipped: new Set(), last: null, cur: null, answered: false }, o);
 	function startReview() {
 		const pool = active(); if (!pool.length) return;
 		const n = set.count, dirs = set.game === 'mixed' ? shuffle(Array.from({ length: n }, (_, i) => i % 2 ? 'word' : 'def')) : Array(n).fill(set.game);
@@ -323,7 +374,8 @@
 	// same rules as the other games: at most ~10% of the questions each, words you miss a little more likely,
 	// and less likely again once asked (much less if you got it right)
 	function draw() {
-		let ids = X.pool.filter(k => (X.asked[k] || 0) < X.limit);
+		let ids = X.pool.filter(k => (X.asked[k] || 0) < X.limit && !X.skipped.has(k));
+		if (!ids.length) return null;   // the rest were skipped
 		if (ids.length > 1) ids = ids.filter(k => k !== X.last);
 		const ws = ids.map(k => (0.6 + 1.2 * missRate(k)) * Math.pow(X.missed.has(k) ? 0.8 : 0.5, X.asked[k] || 0));
 		let r = Math.random() * ws.reduce((a, b) => a + b, 0);
@@ -335,22 +387,44 @@
 		const ids = senses(k).map(s => s.id), at = X.turn[k] == null ? rnd(0, ids.length - 1) : X.turn[k] + 1;
 		X.turn[k] = at; return ids[at % ids.length];
 	}
-	function startPractice(items) {
+	function startPractice(items, daily) {
 		const q = shuffle(items).map(([k, id], i) => ({ k, id, dir: i % 2 ? 'word' : 'def' }));
-		X = newSession({ mode: 'practice', queue: q, total: q.length });
+		X = newSession({ mode: 'practice', daily, queue: q, total: q.length });
 		show('play'); next();
 	}
-	function startLearn() {
-		const ks = currentSet(); if (!ks.length) return;
-		const each = ks.flatMap(k => senses(k).map(s => ({ k, id: s.id })));   // every meaning you chose, both ways
-		X = newSession({ mode: 'learn', set: ks, queue: [...ks.map(k => ({ k, dir: 'study' })), ...shuffle(each).map(c => ({ ...c, dir: 'def' })), ...shuffle(each).map(c => ({ ...c, dir: 'word' }))], total: ks.length + each.length * 2 });
+	// each group of ten: study all, then every chosen meaning both ways
+	function learnSession(ks, daily) {
+		if (!ks.length) return;
+		const queue = [];
+		for (let i = 0; i < ks.length; i += SET_SIZE) {
+			const part = ks.slice(i, i + SET_SIZE), each = part.flatMap(k => senses(k).map(s => ({ k, id: s.id })));
+			queue.push(...part.map(k => ({ k, dir: 'study' })), ...shuffle(each).map(c => ({ ...c, dir: 'def' })), ...shuffle(each).map(c => ({ ...c, dir: 'word' })));
+		}
+		X = newSession({ mode: 'learn', daily, set: ks, queue, total: queue.length });
 		show('play'); next();
+	}
+	const startLearn = () => learnSession(currentSet());
+	const startDailyLearn = () => learnSession(dailySet(), true);
+	// today's words, each asked once; same words however many times you take it
+	function startDailyTest() {
+		const ks = shuffle(dailySet()); if (!ks.length) return;
+		X = newSession({ mode: 'test', daily: true, queue: [], total: ks.length });
+		X.queue = ks.map((k, i) => ({ k, id: nextSense(k), dir: set.game === 'mixed' ? (i % 2 ? 'word' : 'def') : set.game }));
+		show('play'); next();
+	}
+	// Skip: the question goes away as if it was never asked (a review draws another word instead)
+	function skip() {
+		if (!X || X.answered) return;
+		const { k } = X.cur;
+		if (X.mode === 'review') { X.asked[k]--; X.skipped.add(k); } else X.total--;
+		next();
 	}
 	function next() {
 		X.answered = false;
 		if (X.mode === 'review') {
 			if (X.n >= X.total) return finish();
-			const k = draw(); X.asked[k] = (X.asked[k] || 0) + 1; X.last = k;
+			const k = draw(); if (!k) return finish();
+			X.asked[k] = (X.asked[k] || 0) + 1; X.last = k;
 			X.cur = { k, dir: X.dirs[X.n], id: nextSense(k) };
 		} else { if (!X.queue.length) return finish(); X.cur = X.queue.shift(); }
 		renderPlay();
@@ -361,36 +435,39 @@
 		const x = W(k), chosen = senses(k).filter(s => s.id !== id), more = (chosen.length || x.picks.includes('own') ? chosen : x.defs.map((f, i) => sense(k, i)).filter(s => s.id !== id)).slice(0, 3);
 		return (x.note ? `Your note: ${esc(x.note)}<br>` : '') + (more.length ? 'Also: ' + more.map(s => `${label(s.pos)} ${esc(s.d)}`).join(' · ') : '');
 	};
+	const sound = k => ipa(k) || hear(k) ? `<div class="sound">${ipa(k)}${hear(k)}</div>` : '';
 	function renderPlay() {
 		const { k, dir } = X.cur, x = W(k), study = dir === 'study';
 		const s = X.sense = study ? null : sense(k, X.cur.id) || senses(k)[0];
-		const title = X.mode === 'review' ? 'Review' : X.mode === 'practice' ? 'Practice (not counted)' : study ? 'Learn · study' : dir === 'def' ? 'Learn · pick the meaning' : 'Learn · pick the word';
+		const title = X.mode === 'review' ? 'Review' : X.mode === 'test' ? "Today's test" : X.mode === 'practice' ? 'Practice (not counted)' : study ? 'Learn · study' : dir === 'def' ? 'Learn · pick the meaning' : 'Learn · pick the word';
 		const head = `<div class="play-header"><h2>${title}</h2><button class="btn-secondary" id="exit">Exit</button></div>
 			<div class="score-row"><span>${Math.min(X.n + 1, X.total)} / ${X.total}</span><span id="score">${study ? '' : `${X.right} correct`}</span></div><div class="qbar"><div id="qbar-fill" style="width:${100 * X.n / X.total}%"></div></div>`;
 		if (study) {
 			const extra = senseNote(k, senses(k).length === 1 ? senses(k)[0].id : null), only = senses(k).length === 1;
-			$('#view-play').innerHTML = `<div class="panel">${head}<div class="card"><div class="word">${esc(x.w)}</div>
+			$('#view-play').innerHTML = `<div class="panel">${head}<div class="card"><div class="word">${esc(x.w)}</div>${sound(k)}
 				${senses(k).map(m => `<div class="pos">${esc(posName(m.pos))}</div><div class="def">${esc(m.d)}</div>${m.ex ? `<div class="ex">${quote(x.w, m.ex)}</div>` : ''}`).join('')}
 				${only && extra ? `<div class="extra">${extra}</div>` : x.note ? `<div class="extra">Your note: ${esc(x.note)}</div>` : ''}</div>
 				<button class="btn-primary start" id="next">Next &rarr;</button></div>`;
 			X.answered = true;
 		} else {
 			X.opts = options(k, s);
-			$('#view-play').innerHTML = `<div class="panel">${head}<div class="card">${dir === 'def' ? `<div class="word">${esc(x.w)}</div>` : `<div class="def">${esc(mask(x.w, s.d))}</div>`}<div class="pos">${esc(posName(s.pos))}</div>
+			$('#view-play').innerHTML = `<div class="panel">${head}<div class="card">${dir === 'def' ? `<div class="word">${esc(x.w)}</div>${sound(k)}` : `<div class="def">${esc(mask(x.w, s.d))}</div>`}<div class="pos">${esc(posName(s.pos))}</div>
 				${dir === 'def' && s.ex ? '<button class="btn-secondary" id="hint">Hint: use it in a sentence</button><div class="ex" id="hint-text" hidden></div>' : ''}</div>
 				<div class="mc-options ${dir === 'def' ? 'defs' : 'words'}">${X.opts.map((o, i) => `<button class="mc-option" data-i="${i}"><span class="num">${i + 1}</span>${dir === 'def' ? `${label(o.pos)} ${esc(mask(x.w, o.d))}` : `${esc(o.w)} ${label(o.pos)}`}</button>`).join('')}</div>
-				<div class="feedback" aria-live="polite"></div><button class="btn-primary start" id="next" hidden>Next &rarr;</button></div>`;
+				<div class="feedback" aria-live="polite"></div><button class="btn-primary start" id="next" hidden>Next &rarr;</button><button class="btn-secondary start" id="skip" title="Drop this question. It doesn't count.">Skip</button></div>`;
+			$('#skip').addEventListener('click', skip);
 			$('.mc-options').addEventListener('click', e => { const b = e.target.closest('.mc-option'); if (b) answer(+b.dataset.i); });
 			if ($('#hint')) $('#hint').addEventListener('click', hint);
 		}
 		$('#next').addEventListener('click', advance);
-		$('#exit').addEventListener('click', async () => { if (X.n && !(await window.askUser('Leave this session? Answers so far are already saved.'))) return; const m = X.mode; X = null; show(m === 'learn' ? 'learn' : 'review'); });
+		$('#exit').addEventListener('click', async () => { if (X.n && !(await window.askUser('Leave this session? Answers so far are already saved.'))) return; const back = homeOf(X); X = null; show(back); });
 		$('#page').scrollTop = 0;
 	}
 	function hint() {
 		const b = $('#hint'); if (!b || b.hidden) return;
 		b.hidden = true; const t = $('#hint-text'); t.innerHTML = quote(W(X.cur.k).w, X.sense.ex); t.hidden = false;
 	}
+	const homeOf = s => s.daily ? 'daily' : s.mode === 'learn' ? 'learn' : 'review';
 	function answer(i) {
 		if (X.answered) return;
 		X.answered = true;
@@ -404,37 +481,89 @@
 			if (c.ok) b.classList.add('correct'); else if (j === i) b.classList.add('wrong');
 			if (!c.ok) b.insertAdjacentHTML('beforeend', `<span class="tag">${esc(dir === 'def' ? c.w : c.d)}</span>`);
 		});
-		if (!ok && X.mode !== 'review') { X.queue.splice(rnd(Math.min(2, X.queue.length), Math.min(5, X.queue.length)), 0, X.cur); X.total++; }
+		const comesBack = !ok && (X.mode === 'learn' || X.mode === 'practice');
+		if (comesBack) { X.queue.splice(rnd(Math.min(2, X.queue.length), Math.min(5, X.queue.length)), 0, X.cur); X.total++; }
 		const shown = $('#hint-text') && !$('#hint-text').hidden;   // the hint is already on screen
 		if ($('#hint')) $('#hint').hidden = true;
 		const fb = $('.feedback'); fb.className = 'feedback ' + (ok ? 'good' : 'bad');
-		fb.innerHTML = `${ok ? '✓ Correct:' : "✗ It's"} <span class="answer">${esc(x.w)}</span> ${label(X.sense.pos)} ${esc(X.sense.d)}${X.sense.ex && !shown ? `<span class="ex">${quote(x.w, X.sense.ex)}</span>` : ''}${senseNote(k, X.sense.id) ? `<span class="note">${senseNote(k, X.sense.id)}</span>` : ''}${!ok && X.mode !== 'review' ? '<span class="note">It will come up again.</span>' : ''}`;
+		fb.innerHTML = `${ok ? '✓ Correct:' : "✗ It's"} <span class="answer">${esc(x.w)}</span> ${dir === 'word' ? ipa(k) + hear(k) : ''} ${label(X.sense.pos)} ${esc(X.sense.d)}${X.sense.ex && !shown ? `<span class="ex">${quote(x.w, X.sense.ex)}</span>` : ''}${senseNote(k, X.sense.id) ? `<span class="note">${senseNote(k, X.sense.id)}</span>` : ''}${comesBack ? '<span class="note">It will come up again.</span>' : ''}`;
 		$('#score').textContent = `${X.right} correct`;
-		const nb = $('#next'); nb.hidden = false; nb.focus({ preventScroll: true }); nb.scrollIntoView({ block: 'nearest' });
+		$('#skip').hidden = true; const nb = $('#next'); nb.hidden = false; nb.focus({ preventScroll: true }); nb.scrollIntoView({ block: 'nearest' });
 	}
 	function advance() { if (!X || !X.answered) return; X.n++; next(); }
 	document.addEventListener('keydown', e => {
 		if (!X || $('#view-play').hidden || document.querySelector('.web-dialog, .xfer-back')) return;
 		if (/^[1-6]$/.test(e.key) && !X.answered) answer(+e.key - 1);
+		else if (e.key.toLowerCase() === 's' && !X.answered && !e.metaKey && !e.ctrlKey) skip();
 		else if (e.key.toLowerCase() === 'h' && !X.answered && !e.metaKey && !e.ctrlKey) hint();
 		else if (e.key === 'Enter' && X.answered && !e.repeat && document.activeElement !== $('#exit')) { e.preventDefault(); advance(); }
 	});
 	function finish() {
 		const s = X; X = null;
-		if (s.mode === 'learn') { s.set.forEach(k => { (prog[k] || (prog[k] = {})).learned = true; }); saveProg(); }
-		const keys = s.mode === 'learn' ? s.set : [...new Set(s.results.map(r => r.k))], missed = [...s.missed].filter(k => W(k));
+		if (!s.results.length) return show(homeOf(s));   // everything was skipped
+		if (s.daily && set.daily && s.mode !== 'practice') { if (s.mode === 'test') set.daily.tests.push([s.right, s.results.length]); else set.daily.learned = true; saveSet(); }
+		if (s.mode === 'learn') { s.set.filter(k => s.results.some(r => r.k === k)).forEach(k => { (prog[k] || (prog[k] = {})).learned = true; }); saveProg(); }
+		const keys = [...new Set(s.results.map(r => r.k))], missed = [...s.missed].filter(k => W(k));
 		const row = k => `<li class="${s.missed.has(k) ? 'wrong' : 'right'}"><span>${esc(W(k).w)}<span class="yours">${senses(k).map(m => `${label(m.pos)} ${esc(m.d)}`).join('<br>')}</span></span><span class="res">${s.missed.has(k) ? '✗' : '✓'}</span></li>`;
 		const good = keys.filter(k => !s.missed.has(k));
 		show('done');
-		$('#view-done').innerHTML = `<div class="panel"><h2>${s.mode === 'learn' ? 'Set learned' : s.mode === 'practice' ? 'Practice done' : 'Review done'}</h2>
+		$('#view-done').innerHTML = `<div class="panel"><h2>${s.mode === 'learn' ? 'Set learned' : s.mode === 'practice' ? 'Practice done' : s.daily ? "Today's test done" : 'Review done'}</h2>
 			<div class="big-score">${s.mode === 'learn' ? `${good.length} / ${keys.length}<small>never missed</small>` : `${s.right} / ${s.results.length}<small>${s.mode === 'practice' ? 'practice, not counted' : missed.length ? `${plural(missed.length, 'word')} missed` : 'perfect! 🎉'}</small>`}</div>
 			<div class="mode-actions summary-actions">${missed.length && s.mode !== 'practice' ? `<button class="btn-primary" id="mist">Practice just the ${missed.length} I missed</button>` : ''}
-				${s.mode === 'learn' ? '<button class="btn-secondary" id="again">Same set again</button><button class="btn-secondary" id="ten">Next set</button>' : s.mode === 'review' ? '<button class="btn-secondary" id="again">Another review</button>' : ''}<button class="btn-secondary" id="home">Done</button></div>
+				${s.daily ? '<button class="btn-secondary" id="test">Test today\'s words</button><button class="btn-secondary" id="again">Learn today\'s words</button>' : s.mode === 'learn' ? '<button class="btn-secondary" id="again">Same set again</button><button class="btn-secondary" id="ten">Next set</button>' : s.mode === 'review' ? '<button class="btn-secondary" id="again">Another review</button>' : ''}<button class="btn-secondary" id="home">Done</button></div>
 			<ul class="result-list">${missed.length ? '<li class="section">Missed</li>' + missed.map(row).join('') : ''}${good.length ? '<li class="section">Got right</li>' + good.map(row).join('') : ''}</ul></div>`;
 		const on = (id, f) => { const b = $(id); if (b) b.addEventListener('click', f); };
-		on('#mist', () => startPractice(s.missedSenses.filter(m => W(m[0])))); on('#again', s.mode === 'learn' ? startLearn : startReview);
-		on('#ten', () => { newSet(); show('learn'); }); on('#home', () => show(s.mode === 'learn' ? 'learn' : 'review'));
+		on('#mist', () => startPractice(s.missedSenses.filter(m => W(m[0])), s.daily)); on('#test', startDailyTest); on('#again', s.daily ? startDailyLearn : s.mode === 'learn' ? startLearn : startReview);
+		on('#ten', () => { newSet(); show('learn'); }); on('#home', () => show(homeOf(s)));
 	}
+
+	// a list of words; tapping one shows how it's used
+	const peek = new Set();
+	const wordList = ks => `<p class="hint" style="margin:0.9rem 0 0">Tap a word to see it in a sentence.</p><ul class="set-list">${ks.map(k => {
+		const on = peek.has(k), ss = senses(k), ex = ss.filter(m => m.ex);
+		return `<li><div class="peek-row"><button type="button" class="peek" data-peek="${esc(k)}" aria-expanded="${on}"><b>${esc(W(k).w)}</b> ${ipa(k)} ${stat(k).learned ? '<span class="tick">✓</span>' : ''} <span class="muted">${ss.map(m => `${label(m.pos)} ${esc(m.d)}`).join(' · ')}</span></button>${hear(k)}</div>
+			${on ? `<div class="peeked">${ex.length ? ex.map(m => `<span class="ex">${quote(W(k).w, m.ex)}</span>`).join('') : '<span class="muted">No example sentence for this one yet.</span>'}${W(k).note ? `<div class="muted">Your note: ${esc(W(k).note)}</div>` : ''}</div>` : ''}</li>`;
+	}).join('')}</ul>`;
+	document.addEventListener('click', e => {
+		const b = e.target.closest('[data-peek]'); if (!b) return;
+		const k = b.dataset.peek, ul = b.closest('ul'), wrap = document.createElement('div');
+		if (peek.has(k)) peek.delete(k); else peek.add(k);
+		wrap.innerHTML = wordList([...ul.querySelectorAll('[data-peek]')].map(x => x.dataset.peek).filter(W));
+		ul.replaceWith(wrap.querySelector('ul'));
+	});
+
+	// ---------- Daily: twenty words that stay the same all day ----------
+	const DAILY_SIZE = 20;
+	const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+	// the day picks the words, with nothing from your scores: the same date and list give the same words on every device
+	const dayRank = (day, k) => { let h = 2166136261; for (const c of day + '|' + k) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); return (h ^ h >>> 16) >>> 0; };
+	function dailySet() {
+		const day = dayKey(), ok = new Set(active());
+		const d = set.daily && set.daily.date === day ? set.daily : { date: day, words: [], tests: [], learned: false };
+		let ks = d.words.filter(k => ok.has(k));
+		// a new day, or a word was switched off since: fill up to twenty
+		if (ks.length < DAILY_SIZE) ks = ks.concat([...ok].filter(k => !ks.includes(k)).sort((a, b) => dayRank(day, a) - dayRank(day, b)).slice(0, DAILY_SIZE - ks.length));
+		if (d !== set.daily || ks.join() !== d.words.join()) { d.words = ks; set.daily = d; if (ks.length) saveSet(); }
+		return ks;
+	}
+	function renderDaily() {
+		const ks = dailySet(), v = $('#view-daily');
+		if (!ks.length) { v.innerHTML = empty(); return; }
+		const d = set.daily, t = d.tests, best = t.length ? t.reduce((a, b) => b[0] / b[1] > a[0] / a[1] ? b : a) : null;
+		v.innerHTML = `<div class="panel"><h2>Today's ${plural(ks.length, 'word')}</h2>
+			<p class="hint">Learn them, then test yourself on the same words as often as you like. A new set is drawn from all your words tomorrow, whatever your scores.</p>
+			<div class="row"><button class="btn-primary" data-daily="learn" style="flex:1;min-height:44px">Learn${d.learned ? ' ✓' : ''}</button><button class="btn-primary" data-daily="test" style="flex:1;min-height:44px">Test</button></div>
+			<p class="msg">${t.length ? `Tests today: ${t.length} · last ${t[t.length - 1].join(' / ')} · best ${best.join(' / ')}` : 'No tests yet today.'}</p>
+			<div class="sub-label">Test type</div><div class="seg" data-seg="game">${GAMES.map(([g, l]) => `<button class="seg-btn${g === set.game ? ' active' : ''}" data-val="${g}">${l}</button>`).join('')}</div>
+			${wordList(ks)}</div>`;
+	}
+	$('#view-daily').addEventListener('click', e => {
+		const b = e.target.closest('[data-daily]'), g = e.target.closest('.seg-btn');
+		if (b) (b.dataset.daily === 'learn' ? startDailyLearn : startDailyTest)();
+		else if (g) { set.game = g.dataset.val; saveSet(); renderDaily(); }
+	});
+	// left open past midnight: show the new day's words
+	document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#view-daily').hidden) renderDaily(); });
 
 	// ---------- Learn: a set of ten ----------
 	function newSet() {
@@ -458,9 +587,9 @@
 		const ks = currentSet(), all = active();
 		$('#view-learn').innerHTML = !ks.length ? empty() : `<div class="panel"><h2>Learn a set of ${ks.length}</h2>
 			<p class="hint">See each word with its meaning, then pick the right meaning for each, then the right word. Misses come back until you get them. ${all.filter(k => stat(k).learned).length} of ${all.length} words learned so far.</p>
-			<div class="row"><button class="btn-primary" id="go" style="flex:1;min-height:44px">Start &rarr;</button>${all.length > ks.length ? '<button class="btn-secondary" id="swap" style="min-height:44px">Different set</button>' : ''}</div>
-			<ul class="set-list">${ks.map(k => `<li><b>${esc(W(k).w)}</b> ${stat(k).learned ? '<span class="tick">✓</span>' : ''} <span class="muted">${senses(k).map(m => `${label(m.pos)} ${esc(m.d)}`).join(' · ')}</span></li>`).join('')}</ul></div>`;
-		if (ks.length) { $('#go').addEventListener('click', startLearn); if ($('#swap')) $('#swap').addEventListener('click', () => { newSet(); renderLearn(); }); }
+			<div class="row"><button class="btn-primary" id="go-learn" style="flex:1;min-height:44px">Start &rarr;</button>${all.length > ks.length ? '<button class="btn-secondary" id="swap" style="min-height:44px">Different set</button>' : ''}</div>
+			${wordList(ks)}</div>`;
+		if (ks.length) { $('#go-learn').addEventListener('click', startLearn); if ($('#swap')) $('#swap').addEventListener('click', () => { newSet(); renderLearn(); }); }
 	}
 
 	// ---------- Review ----------
@@ -471,8 +600,8 @@
 		$('#view-review').innerHTML = !n ? empty() : `<div class="panel"><h2>Review</h2><div class="sub-label">Game</div>${seg('game', GAMES, set.game)}
 			<div class="sub-label">Questions</div>${seg('count', [5, 10, 20, 30, 50].map(c => [c, c]), set.count)}
 			<p class="hint" style="margin:0.9rem 0 0">Drawn from the ${plural(n, 'word')} you have switched on, ${k === 1 ? 'no repeats' : `each at most ${k === 2 ? 'twice' : k + ' times'}`}. Words you miss come up a bit more.</p>
-			<button class="btn-primary start" id="go">Start &rarr;</button></div>`;
-		if (n) $('#go').addEventListener('click', startReview);
+			<button class="btn-primary start" id="go-review">Start &rarr;</button></div>`;
+		if (n) $('#go-review').addEventListener('click', startReview);
 	}
 	$('#view-review').addEventListener('click', e => {
 		const b = e.target.closest('.seg-btn'); if (!b) return;
@@ -490,11 +619,12 @@
 	}
 	function wordRow(k, id) {
 		const x = W(k), p = stat(k), d = defOf(k), key = id + '|' + k, total = x.defs.length + (x.own ? 1 : 0);
+		const also = Object.entries(lib.books).filter(b => b[0] !== id && b[1].words.includes(k)).map(b => b[1].title.split(/[:(]/)[0].trim());
 		const c = (t, r, n) => `${t} ${n ? `${r || 0}/${n}` : '–'}`;
 		return `<div class="word-row${x.on ? '' : ' off'}"><input type="checkbox" data-on="${esc(k)}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.w)}">
 			<button class="word-main" data-edit="${esc(key)}"><b>${esc(x.w)}</b> ${p.learned ? '<span class="badge">learned</span>' : ''}
 				<span class="d ${d ? '' : 'need'}">${d ? senses(k).map(m => `${label(m.pos)} ${esc(m.d)}`).join('<br>') : x.look === 'retry' ? 'Not looked up yet (no connection)' : 'No definition found: tap to write one'}</span>
-				<span class="m">${c('Learn', p.lr, p.ln)} · ${c('Review', p.tr, p.tn)}${total > 1 ? (total > senses(k).length ? ` · ${total - senses(k).length} more meaning${total - senses(k).length === 1 ? '' : 's'} if you want` : '') : ''}</span></button></div>
+				<span class="m">${ipa(k) ? ipa(k) + ' · ' : ''}${c('Learn', p.lr, p.ln)} · ${c('Review', p.tr, p.tn)}${total > 1 ? (total > senses(k).length ? ` · ${total - senses(k).length} more meaning${total - senses(k).length === 1 ? '' : 's'} if you want` : '') : ''}${also.length ? ` · also in ${esc(also.join(', '))}` : ''}</span></button>${hear(k)}</div>
 			${editing === key ? `<div class="edit">${x.seen.length ? `<div class="muted">Highlighted as ${x.seen.map(s => `“${esc(s)}”`).join(', ')}${x.from ? ' · ' + esc(x.from) : ''}</div>` : x.from ? `<div class="muted">${esc(x.from)}</div>` : ''}
 				${x.note ? `<div class="muted">Your note: ${esc(x.note)} <button class="btn-link" data-usenote="${esc(k)}">use as the definition</button></div>` : ''}
 				${total > 1 ? '<div class="muted">The main meaning is already picked. Tick others to add them:</div>' : ''}
@@ -508,7 +638,7 @@
 		const v = $('#view-words'), ks = Object.keys(lib.words), books = [[CUSTOM, lib.books[CUSTOM] || { title: 'Custom', author: '', words: [] }], ...Object.entries(lib.books).filter(b => b[0] !== CUSTOM).sort((a, b) => b[1].added - a[1].added)];
 		const retry = ks.filter(k => W(k).look === 'retry');
 		v.innerHTML = `<div class="panel" id="up"><h2>${ks.length ? 'All words' : 'Start with a book'}</h2>${ks.length ? `<p class="stats-overall">${plural(books.length - 1, 'book')} · ${plural(ks.length, 'word')} · ${active().length} in play</p>${bars(ks)}` : ''}
-			${upload}<p class="hint" style="margin:0.7rem 0 0">${HOW} Uploading a book again only adds what's new.</p><p class="msg${bad ? ' bad' : ''}" aria-live="polite">${esc(message)}</p>
+			${upload}<p class="hint" style="margin:0.7rem 0 0">${HOW} Uploading a book again only adds what's new. A word in several books counts once: its switch, meanings and stats are shared.</p><p class="msg${bad ? ' bad' : ''}" aria-live="polite">${esc(message)}</p>
 			${retry.length && !busy ? `<button class="btn-secondary" id="retry" style="margin-top:0.6rem">Look up the ${retry.length} missing</button>` : ''}</div>`
 			+ books.map(([id, b]) => `<details class="panel book" data-book="${esc(id)}" ${open.has(id) ? 'open' : ''}><summary><div class="book-top"><span class="book-title">${esc(b.title)}${b.author ? ` <span class="muted">· ${esc(b.author)}</span>` : ''}</span><span class="book-on">${b.words.length ? `${b.words.filter(k => W(k).on).length} of ${b.words.length} on` : 'Add your own words'}</span></div>${b.words.length ? bars(b.words) : ''}</summary>
 				${open.has(id) ? `${id === CUSTOM ? finder() : ''}<div class="book-tools row" ${b.words.length ? '' : 'hidden'}><button class="btn-secondary" data-all="1">All on</button><button class="btn-secondary" data-all="0">All off</button>${id === CUSTOM ? '' : '<form class="add"><input type="search" placeholder="Add a word" aria-label="Add a word" autocapitalize="off" autocomplete="off"><button class="btn-secondary">Add</button></form>'}<button class="btn-link" data-delbook>${id === CUSTOM ? 'Remove all' : 'Delete book'}</button></div>
@@ -562,7 +692,7 @@
 		const id = e.target.closest('[data-book]').dataset.book, t = clean(e.target.querySelector('input').value); if (!t) return;
 		busy = true; say(`Looking up ${t}…`);
 		const r = await addWord(lib.books[id], t, '', '', true); busy = false;
-		saveLib(); editing = id + '|' + r.key; say(r.isNew ? `Added ${W(r.key).w}.` : `${W(r.key).w} is already in this book.`); refresh(); findSentences();
+		saveLib(); editing = id + '|' + r.key; say(r.isNew ? `Added ${W(r.key).w}.` : `${W(r.key).w} is already in this book.`); refresh(); lookMore();
 	});
 
 	// ---------- the Custom book: search the dictionary, choose meanings, add ----------
@@ -646,7 +776,7 @@
 		const b = customBook(); if (!b.words.includes(key)) b.words.push(key);
 		saveLib(); open.add(CUSTOM);
 		Object.assign(F, { q: '', list: null, sel: null, own: false, msg: `${was ? 'Saved' : 'Added'} ${W(key).w}.` });
-		refresh(); findSentences();
+		refresh(); lookMore();
 	}
 	function addChosen() {
 		const { w, defs } = F.sel, key = w.toLowerCase(), old = W(key), picks = F.picks.slice().sort((a, b) => a - b);
@@ -693,10 +823,10 @@
 
 	// ---------- screens ----------
 	function show(v) {
-		['learn', 'review', 'words', 'play', 'done'].forEach(x => { $('#view-' + x).hidden = x !== v; });
+		['daily', 'learn', 'review', 'words', 'play', 'done'].forEach(x => { $('#view-' + x).hidden = x !== v; });
 		document.body.classList.toggle('playing', v === 'play');
 		document.querySelectorAll('#main-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-		if (v === 'learn') renderLearn(); else if (v === 'review') renderReview(); else if (v === 'words') renderWords();
+		if (v === 'daily') renderDaily(); else if (v === 'learn') renderLearn(); else if (v === 'review') renderReview(); else if (v === 'words') renderWords();
 		$('#page').scrollTop = 0;
 	}
 	$('#main-tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) show(b.dataset.view); });
@@ -707,7 +837,7 @@
 	page.addEventListener('dragover', e => { if (!X && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); page.classList.add('drop'); } });
 	page.addEventListener('dragleave', () => page.classList.remove('drop'));
 	page.addEventListener('drop', e => { page.classList.remove('drop'); if (X) return; e.preventDefault(); importFiles([...e.dataTransfer.files]); });
-	show(Object.keys(lib.words).length ? 'learn' : 'words');
-	if (unread().length) retryLookups(); else findSentences();
-	window.__vocab = { findSentences, senses, sense, wantsEx, lib, prog, set, options, active, lookup, parseHTML, parseCSV, sift, importFiles, askLimit, leaks, mask, get X() { return X; } };
+	show(Object.keys(lib.words).length ? 'daily' : 'words');
+	if (unread().length) retryLookups(); else lookMore();
+	window.__vocab = { dailySet, dayRank, ipaOf, findSounds, defOf, findSentences, senses, sense, wantsEx, lib, prog, set, options, active, lookup, parseHTML, parseCSV, sift, importFiles, askLimit, leaks, mask, get X() { return X; } };
 })();

@@ -337,7 +337,7 @@
 	const cur = () => byId[S.queue[S.idx]];
 
 	function nextQuestion() {
-		S.answered = false; S.step = 0; S.picks = [];
+		S.answered = false; S.step = 0; S.picks = []; S.turn = (S.turn || 0) + 1;
 		const q = cur();
 		S.steps = [mainStep(q, S.venueDir), ...followSteps(q, S)];
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
@@ -386,7 +386,7 @@
 		buttons.forEach(b => { b.disabled = true; if (b.dataset.ok) b.classList.add('correct'); });
 		if (!o.ok) btn.classList.add('wrong');
 		S.picks.push({ tag: S.steps[S.step].tag, label: o.label, ok: o.ok, answer: S.steps[S.step].answer });
-		if (S.step < S.steps.length - 1) { setTimeout(() => { S.step++; renderOptions(); }, o.ok ? 450 : 1100); return; }
+		if (S.step < S.steps.length - 1) { const turn = S.turn; setTimeout(() => { if (S.turn !== turn) return; S.step++; renderOptions(); }, o.ok ? 450 : 1100); return; }
 		const ok = S.picks.every(p => p.ok);
 		const notes = S.picks.filter(p => !p.ok).map(p => `${S.steps.length > 1 ? esc(p.tag) + ': ' : ''}you picked ${esc(p.label)}.`);
 		finishAnswer(cur(), ok, S.picks.map(p => p.label).join(' · '), notes.join('<br>'));
@@ -424,6 +424,11 @@
 		if (S.idx < S.queue.length - 1) { S.idx++; nextQuestion(); } else showSummary();
 	}
 	$('#next-btn').addEventListener('click', advance);
+	window.addSkip($('#next-btn'), () => {
+		if (S.answered) return;
+		S.queue = S.queue.filter((_, i) => i !== S.idx);
+		if (S.idx < S.queue.length) nextQuestion(); else if (S.results.length) showSummary(); else exitToSetup();
+	});
 	document.addEventListener('keydown', e => {
 		if (S.screen !== 'play') return;
 		if (e.key === 'Enter' && S.answered && !e.repeat && document.activeElement !== $('#next-btn')) { e.preventDefault(); advance(); return; }

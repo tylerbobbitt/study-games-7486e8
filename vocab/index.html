@@ -13,8 +13,8 @@
 	<script src="web.js?v=3793f870"></script>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 	<link href='style.css?v=8e5e1e9b' rel='stylesheet' />
-	<link href='vocab.css?v=7fefcc56' rel='stylesheet' />
-	<script src='more.js?v=3f9f8bb2'></script>
+	<link href='vocab.css?v=88994e60' rel='stylesheet' />
+	<script src='more.js?v=b097a3eb'></script>
 	<script src='sync.js?v=6b806551' data-prefix='vocabTrainer.'></script>
 	<script src='transfer.js?v=c5e8a089' data-prefix='vocabTrainer.'></script>
 	<script src='random.js?v=37440352'></script>
@@ -27,12 +27,14 @@
 			<h1>Vocab Trainer</h1>
 			<p class="subtitle">The words you highlighted on your Kindle.</p>
 			<div class="tabs main-tabs" id="main-tabs">
+				<button class="tab" data-view="daily">Daily</button>
 				<button class="tab" data-view="learn">Learn</button>
 				<button class="tab" data-view="review">Review</button>
 				<button class="tab" data-view="words">Words &amp; Progress</button>
 			</div>
 		</header>
 
+		<section id="view-daily" hidden></section>
 		<section id="view-learn" hidden></section>
 		<section id="view-review" hidden></section>
 		<section id="view-words" hidden></section>
@@ -40,9 +42,9 @@
 		<section id="view-done" hidden></section>
 
 		<input type="file" id="file" accept=".html,.htm,.csv,text/html,text/csv" multiple hidden>
-		<p class="credit">Definitions: WordNet 3.0 © Princeton University, and Wiktionary (CC BY-SA) for words it lacks.</p>
+		<p class="credit">Definitions: WordNet 3.0 © Princeton University, and Wiktionary (CC BY-SA) for words it lacks. Pronunciations: Wiktionary.<br>Version: 89ec4c9e</p>
 	</div></div>
-	<script src="app.js?v=1ee8765d"></script>
+	<script src="app.js?v=89ec4c9e"></script>
 	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
 </body>
 </html>

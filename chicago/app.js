@@ -631,13 +631,14 @@ function startQuiz() {
 	quizState.queue = shuffle(regionStreets);
 	quizState.index = 0;
 	quizState.found = new Set();
+	quizState.waiting = false;
 	document.getElementById('quiz-found').innerHTML = '';
 	updateQuizScore();
 	nextQuizTarget();
 }
 
 function updateQuizScore() {
-	document.getElementById('quiz-score').textContent = quizState.found.size + ' / ' + regionStreets.length + ' found';
+	document.getElementById('quiz-score').textContent = quizState.found.size + ' / ' + quizState.queue.length + ' found';
 }
 
 function currentQuizTarget() {
@@ -645,6 +646,7 @@ function currentQuizTarget() {
 }
 
 function nextQuizTarget() {
+	quizState.waiting = false;
 	var input = document.getElementById('quiz-input');
 	var feedback = document.getElementById('quiz-feedback');
 	feedback.textContent = '';
@@ -655,7 +657,7 @@ function nextQuizTarget() {
 	if (quizState.index >= quizState.queue.length) {
 		map.getSource('active-street').setData(emptyFC);
 		document.querySelector('#mode-quiz .prompt').textContent =
-			'Done! You named ' + quizState.found.size + ' of ' + regionStreets.length + ' streets.';
+			'Done! You named ' + quizState.found.size + ' of ' + quizState.queue.length + ' streets.';
 		return;
 	}
 	document.querySelector('#mode-quiz .prompt').textContent = 'Name the highlighted street:';
@@ -666,7 +668,7 @@ function submitQuizGuess() {
 	var input = document.getElementById('quiz-input');
 	var feedback = document.getElementById('quiz-feedback');
 	var target = currentQuizTarget();
-	if (!target || !input.value.trim()) return;
+	if (!target || quizState.waiting || !input.value.trim()) return;
 	var guess = resolveName(input.value);
 
 	if (guess === target) {
@@ -681,6 +683,7 @@ function submitQuizGuess() {
 		feedback.textContent = 'Correct — ' + formatStreetLabel(target);
 		feedback.className = 'feedback good';
 		quizState.index++;
+		quizState.waiting = true;
 		setTimeout(nextQuizTarget, 500);
 	} else {
 		var near = Typo.grade([target], guess, function () { return new Set(Object.keys(streetdata)); }).ok === 'near';
@@ -694,7 +697,10 @@ document.getElementById('quiz-input').addEventListener('keypress', function (e) 
 	if (e.key === 'Enter') submitQuizGuess();
 });
 document.getElementById('quiz-skip').addEventListener('click', function () {
-	quizState.index++;
+	// a skipped street is dropped: it doesn't count in the total
+	if (quizState.waiting || quizState.index >= quizState.queue.length) return;
+	quizState.queue.splice(quizState.index, 1);
+	updateQuizScore();
 	nextQuizTarget();
 });
 document.getElementById('quiz-reveal').addEventListener('click', function () {
@@ -787,7 +793,7 @@ function startMC() {
 }
 
 function updateMCScore() {
-	document.getElementById('mc-score').textContent = mcState.found.size + ' / ' + regionStreets.length;
+	document.getElementById('mc-score').textContent = mcState.found.size + ' / ' + mcState.queue.length;
 }
 
 function nextMCQuestion() {
@@ -798,7 +804,7 @@ function nextMCQuestion() {
 		map.getSource('active-street').setData(emptyFC);
 		document.getElementById('mc-options').innerHTML = '';
 		document.querySelector('#mode-mc .prompt').textContent =
-			'Done! ' + mcState.found.size + ' / ' + regionStreets.length + ' correct.';
+			'Done! ' + mcState.found.size + ' / ' + mcState.queue.length + ' correct.';
 		return;
 	}
 	document.querySelector('#mode-mc .prompt').textContent = 'Which street is highlighted?';
@@ -843,4 +849,10 @@ function answerMC(choice, target, btn, container) {
 }
 
 document.getElementById('mc-next').addEventListener('click', nextMCQuestion);
+window.addSkip(document.getElementById('mc-next'), function () {
+	if (mcState.answered) return;
+	mcState.queue.splice(mcState.index, 1);
+	updateMCScore();
+	nextMCQuestion();
+}, function () { return !!mcState.queue && mcState.index < mcState.queue.length; });
 document.getElementById('mc-restart').addEventListener('click', startMC);

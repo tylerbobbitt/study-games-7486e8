@@ -330,6 +330,11 @@
 	$('#test-giveup').addEventListener('click', () => submitTyped(true));
 	$('#click-giveup').addEventListener('click', () => { if (!G.answered) answer(false, null); });
 	$('#next-btn').addEventListener('click', next);
+	window.addSkip($('#next-btn'), () => {
+		if (!G || G.answered) return;
+		G.qs = G.qs.filter((_, i) => i !== G.i);
+		if (G.i < G.qs.length) question(); else if (G.results.length) summary(); else show('setup');
+	});
 	function next() {
 		if (!G || !G.answered) return;
 		G.i++;

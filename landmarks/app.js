@@ -390,6 +390,11 @@
 	$('#click-giveup').addEventListener('click', () => answerClick(null, true));
 	$('#test-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); answerTyped(false); } });
 	$('#next-btn').addEventListener('click', next);
+	window.addSkip($('#next-btn'), () => {
+		if (S.answered) return;
+		S.queue = S.queue.filter((_, i) => i !== S.idx);
+		if (S.idx < S.queue.length) renderPlay(); else if (S.results.length) showSummary(); else openType(S.type);
+	});
 	function next() {
 		if (!S.answered) return;
 		S.idx++;

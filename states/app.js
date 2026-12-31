@@ -623,6 +623,11 @@
 		else showSummary();
 	}
 	$('#next-btn').addEventListener('click', advance);
+	window.addSkip($('#next-btn'), () => {
+		if (S.answered) return;
+		S.queue = S.queue.filter((_, i) => i !== S.idx);
+		if (S.idx < S.queue.length) nextQuestion(); else if (S.results.length) showSummary(); else exitToSetup();
+	});
 
 	document.addEventListener('keydown', e => {
 		if (S.screen !== 'play') return;
@@ -1092,6 +1097,11 @@
 		if (M.idx < M.queue.length - 1) { M.idx++; miniQuestion(); } else miniDone();
 	}
 	$('#mini-next').addEventListener('click', miniAdvance);
+	window.addSkip($('#mini-next'), () => {
+		if (M.answered) return;
+		M.queue = M.queue.filter((_, i) => i !== M.idx);
+		if (M.idx < M.queue.length) miniQuestion(); else if (M.results.length) miniDone(); else openMini();
+	});
 	document.addEventListener('keydown', e => {
 		if (S.screen !== 'mini' || M.view !== 'play') return;
 		if (e.key === 'Enter' && M.answered && !e.repeat && document.activeElement !== $('#mini-next')) { e.preventDefault(); miniAdvance(); return; }
