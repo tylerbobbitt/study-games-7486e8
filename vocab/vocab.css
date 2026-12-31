@@ -1,3 +1,19 @@
+/* forest colors, for this game only (the other games keep style.css's purple)
+   greens 4B6B3C, 3A4928; accents 3B2E1E, 907A48, D4BF88, E6DEB9 */
+:root {
+	--bg: #4B6B3C; --panel: #3A4928; --panel-2: #435A32;
+	--text: #E6DEB9; --muted: #DDCFA1; --accent: #D4BF88; --accent-2: #D4BF88;
+	--good: #B5DB93; --bad: #F2A48E; --border: rgba(212, 191, 136, 0.28); --ink: #3B2E1E;
+}
+body .tab.active, body .btn-primary, body .seg-btn.active, body .xfer-row .xfer-main, body .sync-banner .main { color: var(--ink); }
+body .btn-secondary, body .mc-option, body .tab:not(.active), body .seg-btn:not(.active) { border-color: #907A48; }
+body ::placeholder { color: var(--muted); opacity: 0.85; }
+body .mc-option .num { color: inherit; opacity: 0.85; }
+body .card { background: #3B2E1E; border-color: #907A48; }
+body .bar, body .qbar { background: #3B2E1E; }
+body .sync-pill, body .xfer-open, body .web-home, body .subtitle, body .credit { color: var(--text); opacity: 1; }
+body .sync-pill:not(.ok):not(.bad)::before { background: #D4BF88; }
+
 /* one scrolling column: this game has no map or picture beside it */
 #page { height: 100vh; overflow-y: auto; }
 @supports (height: 100dvh) { #page { height: 100dvh; } }
