@@ -22,6 +22,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { seen: 0, right: 0, testRight: 0, testWrong: 0, learned: false,
 			learnN: 0, learnRight: 0, testN: 0, lastLearn: null, lastTest: null });
 		const now = Date.now();
@@ -44,32 +45,24 @@
 	const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 	const norm = s => plain(s).replace(/&/g, 'and').replace(/\bsaint\b/g, 'st').replace(/\bmt\b/g, 'mount').replace(/[^a-z0-9]/g, '');
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) {
-			const cur = [i];
-			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-			prev = cur;
-		}
-		return prev[n];
-	}
 	// typed park names: "National Park", "and Preserve", "the", accents, spaces and symbols don't matter
 	const normPark = s => norm(String(s).replace(/^\s*the\s+/i, '').replace(/\bnational\s+parks?\b.*$/i, '').replace(/\b(np|n\.p\.)\s*$/i, '').replace(/\band\s+preserve\b/i, ''));
+	const PARK_FORMS = Typo.lazy(() => ALL.flatMap(p => [p.name, ...p.alts].map(normPark)));
+	const STATE_FORMS = Typo.lazy(() => Object.values(STATE_NAMES).map(norm));
 	function checkPark(p, input) {
 		const g = normPark(input);
 		if (!g) return { ok: false };
 		const opts = [p.name, ...p.alts].map(normPark);
-		if (opts.includes(g)) return { ok: true };
-		return { ok: false, close: opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		const r = Typo.grade(opts, g, PARK_FORMS);
+		// the typo can be in "National Park" itself
+		return r.ok || PARK_FORMS().has(g) ? r : [Typo.grade([p.name, ...p.alts].map(n => norm(n) + 'nationalpark'), norm(input)), r].find((x, i) => i || x.ok);
 	}
 	// typed state: any of the park's states, by name or postal code
 	function checkState(p, input) {
 		const g = norm(String(input).replace(/^\s*the\s+/i, ''));
 		if (!g) return { ok: false };
 		const opts = p.states.flatMap(s => [STATE_NAMES[s], s, s === 'VI' ? 'Virgin Islands' : s === 'AS' ? 'Samoa' : s]).map(norm);
-		if (opts.includes(g)) return { ok: true };
-		return { ok: false, close: opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(opts, g, STATE_FORMS);
 	}
 	const KM = 6371;
 	const kmBetween = (a, b) => d3.geoDistance(a, b) * KM;
@@ -244,7 +237,7 @@
 		S.answered = false; S.pin = null; S.picked = null;
 		const p = byId[S.queue[S.idx]], total = S.queue.length;
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${total}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / total) + '%';
 		$('#play-prompt').innerHTML = promptFor(p, false);
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
@@ -317,11 +310,11 @@
 		S.results.push({ id: p.id, correct, given });
 		record(p.id, S.ask === 'pin' || S.mode === 'test' ? 'test' : 'learn', correct);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (correct ? 'good' : 'bad');
-		fb.innerHTML = (correct ? `✓ Correct — ${answerLine(p)}` : `✗ It's ${answerLine(p)}`)
+		fb.className = 'feedback ' + (Typo.fb(correct));
+		fb.innerHTML = (correct === 'near' ? `≈ Almost — it's ${answerLine(p)}` : correct ? `✓ Correct — ${answerLine(p)}` : `✗ It's ${answerLine(p)}`)
 			+ (extraNote ? `<span class="note">${extraNote}</span>` : '') + `<span class="note">Established ${p.year} · ${esc(p.known)}</span>`;
 		$('#play-prompt').innerHTML = promptFor(p, true);
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#pin-giveup').disabled = true;
 		const last = S.idx === S.queue.length - 1, nb = $('#next-btn');
 		nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';
@@ -342,8 +335,8 @@
 		if (!giveUp && !val) { inp.focus(); return; }
 		const r = giveUp ? { ok: false } : S.ask === 'state' ? checkState(p, val) : checkPark(p, val);
 		inp.disabled = true; $('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		inp.className = r.ok ? 'good' : 'bad';
-		finishAnswer(p, r.ok, giveUp ? '' : val, !r.ok && r.close ? `So close — check the spelling (you typed “${esc(val)}”).` : !r.ok && !giveUp ? `You typed “${esc(val)}”.` : '');
+		inp.className = Typo.fb(r.ok);
+		finishAnswer(p, r.ok, giveUp ? '' : val, r.ok === 'near' ? Typo.note(val) : !r.ok && r.close ? `So close — check the spelling (you typed “${esc(val)}”).` : !r.ok && !giveUp ? `You typed “${esc(val)}”.` : '');
 	}
 	$('#test-submit').addEventListener('click', () => answerTyped(false));
 	$('#test-giveup').addEventListener('click', () => answerTyped(true));
@@ -365,19 +358,19 @@
 		exitToSetup();
 	});
 	function showSummary() {
-		const right = S.results.filter(r => r.correct), wrong = S.results.filter(r => !r.correct), total = S.results.length;
+		const right = S.results.filter(r => r.correct === true), wrong = S.results.filter(r => !r.correct), total = Typo.counted(S.results);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}</small>`;
+		$('#summary-score').innerHTML = `${right.length} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
 		const row = r => {
 			const p = byId[r.id];
-			const yours = r.correct ? '' : `<span class="yours">${r.given ? (S.ask === 'pin' ? esc(r.given) : 'You said: ' + esc(r.given)) : 'Skipped'}</span>`;
-			return `<li class="${r.correct ? 'right' : 'wrong'}"><span>${esc(p.name)}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${esc(stateList(p))}</span></li>`;
+			const yours = r.correct === true ? '' : `<span class="yours">${r.given ? (S.ask === 'pin' ? esc(r.given) : 'You said: ' + esc(r.given)) : 'Skipped'}</span>`;
+			return `<li class="${Typo.cls(r.correct)}"><span>${esc(p.name)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(stateList(p))}</span></li>`;
 		};
 		$('#summary-list').innerHTML = (wrong.length ? '<li class="section">Missed</li>' + wrong.map(row).join('') : '')
-			+ (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
+			+ Typo.listHTML(S.results, row) + (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
 		$('#qbar-fill').style.width = '100%';
 		show('summary');
 		renderResultsMap();
@@ -386,7 +379,7 @@
 		currentRender = renderResultsMap;
 		baseMap();
 		const res = Object.fromEntries(S.results.map(r => [r.id, r.correct]));
-		dots(S.fullSet.map(id => byId[id]), p => p.id in res ? (res[p.id] ? 'dot-right' : 'dot-wrong') : 'dot-on', 5.5, p => `${p.name} — ${stateList(p)}`);
+		dots(S.fullSet.map(id => byId[id]), p => p.id in res ? 'dot-' + Typo.cls(res[p.id]) : 'dot-on', 5.5, p => `${p.name} — ${stateList(p)}`);
 	}
 	$('#redo-btn').addEventListener('click', () => { const m = S.results.filter(r => !r.correct).map(r => r.id); if (m.length) startRound(m, true); });
 	$('#replay-btn').addEventListener('click', () => startRound(S.fullSet, false));

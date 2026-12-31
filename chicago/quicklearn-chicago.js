@@ -40,19 +40,18 @@
 		return [...out];
 	}
 	const canon = raw => variants(raw).pop() || '';
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
-		return prev[n];
-	}
+
 	const formsCache = {};
 	const formsOf = key => formsCache[key] || (formsCache[key] = new Set([...variants(key), ...variants(displayName(key))]));
+	const STREET_FORMS = Typo.lazy(() => ALL.flatMap(k => [...formsOf(k)]));
 	function checkTyped(key, input) {
 		const g = variants(input); if (!g.length) return { ok: false };
-		const forms = formsOf(key);
-		if (g.some(x => forms.has(x))) return { ok: true };
-		return { ok: false, close: [...forms].some(f => f.length > 4 && g.some(x => lev(f, x) <= (f.length > 9 ? 2 : 1))) };
+		const forms = [...formsOf(key)];
+		// best reading of what was typed; naming another real street is wrong, not a typo
+		const rs = g.map(x => Typo.grade(forms, x));
+		if (rs.some(r => r.ok === true)) return { ok: true };
+		if (g.some(x => STREET_FORMS().has(x))) return { ok: false };
+		return rs.find(r => r.ok) || { ok: false, close: rs.some(r => r.close) };
 	}
 
 	// ---------- geometry ----------

@@ -42,6 +42,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { learnN: 0, learnRight: 0, testN: 0, testRight: 0, lastLearn: null, lastTest: null, learned: false });
 		const now = Date.now();
 		if (mode === 'test') { p.testN++; p.lastTest = now; if (correct) { p.testRight++; p.learned = true; } else p.learned = false; }
@@ -57,17 +58,12 @@
 	const TRANSLIT = { 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i' };
 	const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[øæœßłđðþı]/g, c => TRANSLIT[c]);
 	const norm = s => plain(s).replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
-		return prev[n];
-	}
+	const ALL_FORMS = Typo.lazy(() => [...C, ...V].flatMap(q => [q.win, q.lose, q.team].filter(Boolean).flatMap(t => [...rawForms(t)])
+		.concat(q.venue ? venueForms(q) : [], q.city ? cityForms(q) : [], (q.mvps || []).flatMap(nameForms))));
 	function matchForms(forms, input) {
 		const g = norm(input);
 		if (!g) return { ok: false };
-		if (forms.includes(g)) return { ok: true };
-		return { ok: false, close: forms.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(forms, g, ALL_FORMS);
 	}
 	// a person: full name, last name(s), or first + last skipping middle names
 	function nameForms(name) {
@@ -345,7 +341,7 @@
 		const q = cur();
 		S.steps = [mainStep(q, S.venueDir), ...followSteps(q, S)];
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / S.queue.length) + '%';
 		$('#play-prompt').innerHTML = promptFor(q, S.venueDir, S.showLoser) + (S.steps.length > 1 ? ` <span class="muted">Then: ${S.steps.slice(1).map(s => s.label).join(', ')}.</span>` : '');
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
@@ -401,10 +397,10 @@
 		const vals = inputs.map(x => x.value.trim());
 		if (!giveUp) { const e = inputs.find(x => !x.value.trim()); if (e) { e.focus(); return; } }
 		const res = S.steps.map((st, i) => giveUp ? { ok: false } : st.check(vals[i]));
-		inputs.forEach((x, i) => { x.disabled = true; x.className = res[i].ok ? 'good' : 'bad'; });
+		inputs.forEach((x, i) => { x.disabled = true; x.className = Typo.fb(res[i].ok); });
 		$('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		const notes = giveUp ? [] : S.steps.map((st, i) => res[i].ok ? '' : `${S.steps.length > 1 ? esc(st.tag) + ': ' : ''}${res[i].close ? `so close, check the spelling (“${esc(vals[i])}”)` : `you typed “${esc(vals[i])}”`}.`).filter(Boolean);
-		finishAnswer(cur(), res.every(r => r.ok), giveUp ? '' : vals.join(' · '), notes.join('<br>'));
+		const notes = giveUp ? [] : S.steps.map((st, i) => res[i].ok === true ? '' : res[i].ok === 'near' ? (S.steps.length > 1 ? esc(st.tag) + ': ' : '') + Typo.note(vals[i]) : `${S.steps.length > 1 ? esc(st.tag) + ': ' : ''}${res[i].close ? `so close, check the spelling (“${esc(vals[i])}”)` : `you typed “${esc(vals[i])}”`}.`).filter(Boolean);
+		finishAnswer(cur(), Typo.all(res.map(r => r.ok)), giveUp ? '' : vals.join(' · '), notes.join('<br>'));
 	}
 	$('#test-submit').addEventListener('click', () => answerTyped(false));
 	$('#test-giveup').addEventListener('click', () => answerTyped(true));
@@ -414,10 +410,10 @@
 		S.results.push({ id: q.id, correct, given });
 		record(q.id, S.mode, correct);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (correct ? 'good' : 'bad');
+		fb.className = 'feedback ' + (Typo.fb(correct));
 		const ans = esc(S.steps.map(s => s.answer).join(' · '));
-		fb.innerHTML = (correct ? `✓ Correct: <span class="answer">${ans}</span>` : `✗ It was <span class="answer">${ans}</span>`) + (note ? `<span class="note">${note}</span>` : '');
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		fb.innerHTML = (correct === 'near' ? `≈ Almost — it's <span class="answer">${ans}</span>` : correct ? `✓ Correct: <span class="answer">${ans}</span>` : `✗ It was <span class="answer">${ans}</span>`) + (note ? `<span class="note">${note}</span>` : '');
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		const last = S.idx === S.queue.length - 1;
 		const nb = $('#next-btn'); nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
@@ -469,32 +465,34 @@
 
 	// ---------- summary ----------
 	function showSummary() {
-		const right = S.results.filter(r => r.correct), wrong = S.results.filter(r => !r.correct);
+		const right = S.results.filter(r => r.correct === true), wrong = S.results.filter(r => !r.correct);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${S.results.length}<small>${wrong.length ? `${wrong.length} to go` : (S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}</small>`;
+		$('#summary-score').innerHTML = `${right.length} / ${Typo.counted(S.results)}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
 		const list = $('#summary-list'); list.innerHTML = '';
 		const row = r => {
 			const q = byId[r.id];
-			const li = document.createElement('li'); li.className = r.correct ? 'right' : 'wrong';
-			const yours = !r.correct ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
-			li.innerHTML = `<span>${esc(qTitle(q))}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${esc(answerText(q))}</span>`;
+			const li = document.createElement('li'); li.className = Typo.cls(r.correct);
+			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
+			li.innerHTML = `<span>${esc(qTitle(q))}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(answerText(q))}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		const by = (a, b) => orderKey(byId[a.id]) - orderKey(byId[b.id]);
 		if (wrong.length) { list.appendChild(section('Missed')); wrong.sort(by).forEach(r => list.appendChild(row(r))); }
+		const near = S.results.filter(r => r.correct === 'near');
+		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.sort(by).forEach(r => list.appendChild(row(r))); }
 		if (right.length) { list.appendChild(section('Got right')); right.sort(by).forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
 		show('summary');
 		const got = new Map(S.results.map(r => [r.id, r.correct]));
 		board.hidden = false; $('#stage').hidden = true;
 		currentRender = null;
-		drawBoard(S.section, { fill: q => got.has(q.id) ? (got.get(q.id) ? '#3ddc84' : '#ff6b6b') : 'var(--cell)', off: q => !got.has(q.id), tip: q => `<b>${esc(qTitle(q))}</b><br>${esc(answerText(q))}` });
+		drawBoard(S.section, { fill: q => got.has(q.id) ? (Typo.color(got.get(q.id))) : 'var(--cell)', off: q => !got.has(q.id), tip: q => `<b>${esc(qTitle(q))}</b><br>${esc(answerText(q))}` });
 		$('#grid-help').hidden = false;
-		$('#grid-help').innerHTML = '<span class="key" style="background:#3ddc84"></span> right <span class="key" style="background:#ff6b6b"></span> missed';
+		$('#grid-help').innerHTML = '<span class="key" style="background:#3ddc84"></span> right <span class="key" style="background:#ff6b6b"></span> missed' + (near.length ? ' <span class="key" style="background:#ffd166"></span> typo' : '');
 	}
 	$('#redo-btn').addEventListener('click', () => { const m = S.results.filter(r => !r.correct).map(r => r.id); if (m.length) startRound(m, true); });
 	$('#replay-btn').addEventListener('click', () => startRound(S.fullSet, false));

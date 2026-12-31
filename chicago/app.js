@@ -683,8 +683,9 @@ function submitQuizGuess() {
 		quizState.index++;
 		setTimeout(nextQuizTarget, 500);
 	} else {
-		feedback.textContent = 'Not quite, try again';
-		feedback.className = 'feedback bad';
+		var near = Typo.grade([target], guess, function () { return new Set(Object.keys(streetdata)); }).ok === 'near';
+		feedback.textContent = near ? 'Almost, one letter off. Try again' : 'Not quite, try again';
+		feedback.className = near ? 'feedback near' : 'feedback bad';
 	}
 }
 

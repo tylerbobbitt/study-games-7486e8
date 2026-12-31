@@ -1,3 +1,50 @@
+/* Typed answers, shared by every game: right (true), one letter off ('near') or wrong (false).
+   'near' is neutral: shown as almost right, but it changes no stats, levels or scores. One letter off means one letter
+   missing, added, changed or swapped with its neighbor. If what was typed is another real answer in that game
+   (Kingstown for Kingston) it is simply wrong, and a different number (47th for 48th) is never a typo. */
+window.Typo = (() => {
+	function lev(a, b) {
+		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+		let prev = Array.from({ length: n + 1 }, (_, j) => j);
+		for (let i = 1; i <= m; i++) {
+			const cur = [i];
+			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+			prev = cur;
+		}
+		return prev[n];
+	}
+	const digits = s => s.replace(/\D/g, '');
+	function oneOff(a, b) {
+		if (Math.abs(a.length - b.length) > 1 || digits(a) !== digits(b)) return false;
+		if (lev(a, b) === 1) return true;
+		if (a.length !== b.length) return false;
+		let i = 0; while (i < a.length && a[i] === b[i]) i++;
+		return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+	}
+	const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+	const val = r => 'correct' in r ? r.correct : r.ok;
+	const nears = rs => rs.filter(r => val(r) === 'near');
+	return {
+		lazy: fn => { let s; return () => s || (s = new Set(fn())); },
+		// forms: the accepted answers; g: what was typed (same clean-up); all: every real answer in the game
+		grade(forms, g, all) {
+			if (forms.includes(g)) return { ok: true };
+			if (all && all().has(g)) return { ok: false, close: false };
+			if (forms.some(o => o.length > 2 && oneOff(o, g))) return { ok: 'near' };
+			return { ok: false, close: forms.some(o => o.length > 9 && digits(o) === digits(g) && lev(o, g) <= 2) };
+		},
+		all: oks => oks.some(x => !x) ? false : oks.includes('near') ? 'near' : true,
+		note: (v, raw) => `You typed “${raw ? v : esc(v)}”: one letter off, so it doesn't count as right or wrong.`,
+		fb: ok => ok === 'near' ? 'near' : ok ? 'good' : 'bad',
+		cls: ok => ok === 'near' ? 'near' : ok ? 'right' : 'wrong',
+		sym: ok => ok === 'near' ? '≈' : ok ? '✓' : '✗',
+		color: ok => ok === 'near' ? '#ffd166' : ok ? '#3ddc84' : '#ff6b6b',
+		counted: rs => rs.length - nears(rs).length,
+		tail: rs => { const n = nears(rs).length; return n ? ` · ${n} typo${n > 1 ? 's' : ''} not counted` : ''; },
+		listHTML: (rs, row) => nears(rs).length ? '<li class="section">One-letter typos (not counted)</li>' + nears(rs).map(row).join('') : ''
+	};
+})();
+
 /* Quick Learn: short spaced-repetition sessions, shared by the trainer apps. Play as many as you like.
    Levels 1–6 (6 = mastered). A level-n item is due again after INTERVAL[n] days. Answering a DUE item
    right moves it up a level; answering a not-yet-due item right is extra practice (level stays);
@@ -16,7 +63,7 @@
    leads on to bonus typed follow-ups (A.followUps), e.g. Oscars acting awards: the person, then the film, then the role.
    A toggle marked mainFollow turns on a follow-up in the ordinary reviews too (A.followUps gets deep = true/false).
    An app can learn new items in whole batches (A.newBatch: id → { key, label }), e.g. Oscars: one ceremony at a time, and
-   can offer extra items behind a checkbox (A.extra); levels are kept while the box is off.
+   can offer extra items behind checkboxes, one at a time (A.extra.choices); levels are kept while a box is off.
    Ending a session without saving rolls back everything it changed. */
 window.QuickLearn = function (A) {
 	'use strict';
@@ -39,7 +86,7 @@ window.QuickLearn = function (A) {
 	st.hist = st.hist || {};   // per item: lr / lw = last right / wrong (ms), ty = last typed right, h = recent results '1'/'0'
 	st.settings = Object.assign({ newPerDay: 5, typing: true, reviewLevel: 0, typeCount: 20, smartCount: 20, smartMixCount: 20, hardCount: 20, deepCount: 20, groups: {}, path: JSON.parse(JSON.stringify(A.defaultPath)) }, st.settings || {});
 	if (!st.settings.reviewAllV) { st.settings.reviewLevel = 0; st.settings.reviewAllV = 1; }   // review-only now defaults to all levels
-	if (A.extra) A.extra.set(!!st.settings.extra);
+	if (A.extra) A.extra.set(st.settings.extra || false);   // one of A.extra.choices' values, or false
 	// optional display toggles for review sessions (Review only, Type review), e.g. Oscars: show photos / the film
 	const TOGGLES = A.reviewToggles || [];
 	st.settings.toggles = Object.assign(Object.fromEntries(TOGGLES.map(t => [t.key, t.def])), st.settings.toggles || {});
@@ -176,7 +223,7 @@ window.QuickLearn = function (A) {
 		<section class="panel">
 			<h2>Quick Learn</h2>
 			<div class="ql-today"></div>
-			${A.extra ? `<label class="check-row ql-extra"><input type="checkbox" class="ql-extra-box" /> <span><b>${esc(A.extra.label)}</b><br><span class="muted">${esc(A.extra.note)}</span></span></label>` : ''}
+			${A.extra ? A.extra.choices.map((c, i) => `<label class="check-row ql-extra"><input type="checkbox" class="ql-extra-box" data-i="${i}" /> <span><b>${esc(c.label)}</b><br><span class="muted">${esc(c.note)}</span></span></label>`).join('') : ''}
 			<div class="ql-modes">
 				<div class="ql-mode">
 					<div class="ql-mode-head"><b>Learn new</b><span class="ql-mode-tag new">100% new</span></div>
@@ -188,14 +235,6 @@ window.QuickLearn = function (A) {
 					<p class="ql-mode-desc ql-desc-mixed"></p>
 					<button class="btn-primary ql-go-mixed">Start &rarr;</button>
 				</div>
-				${HARD ? `<div class="ql-mode">
-					<div class="ql-mode-head"><b>Hard type review</b><span class="ql-mode-tag smart">typed · newest + toughest only</span></div>
-					<div class="sub-label">Questions</div>
-					<div class="seg ql-hardcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
-					<p class="ql-mode-desc ql-desc-hard"></p>
-					<details class="ql-hard-why"><summary>What's in it</summary><ol class="ql-hard-list"></ol></details>
-					<button class="btn-primary ql-go-hard">Start hard typing &rarr;</button>
-				</div>` : ''}
 				<div class="ql-mode">
 					<div class="ql-mode-head"><b>Smart type review</b><span class="ql-mode-tag smart">typed · aims at weak spots</span></div>
 					<div class="sub-label">Questions</div>
@@ -205,6 +244,14 @@ window.QuickLearn = function (A) {
 						<p class="hint" style="margin:0.3rem 0 0">Weighted by how often you've missed it (all time and lately), how long since you last got it right, how recently you missed it and how many times you've got it right since, its level, whether it's due, and whether you've ever typed it right. Once it's been asked in a session it gets less likely: slightly if you missed it, about half as likely if you got it right.</p></details>
 					<button class="btn-primary ql-go-smart">Start smart typing &rarr;</button>
 				</div>
+				${HARD ? `<div class="ql-mode">
+					<div class="ql-mode-head"><b>Hard type review</b><span class="ql-mode-tag smart">typed · newest + toughest only</span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg ql-hardcount-seg">${[10, 20, 30, 50].map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
+					<p class="ql-mode-desc ql-desc-hard"></p>
+					<details class="ql-hard-why"><summary>What's in it</summary><ol class="ql-hard-list"></ol></details>
+					<button class="btn-primary ql-go-hard">Start hard typing &rarr;</button>
+				</div>` : ''}
 				<div class="ql-mode">
 					<div class="ql-mode-head"><b>Smart review</b><span class="ql-mode-tag smart">mixed · aims at weak spots</span></div>
 					<div class="sub-label">Questions</div>
@@ -342,7 +389,7 @@ window.QuickLearn = function (A) {
 		renderSmartPick(); renderHardPick();
 		renderDeepPick();
 
-		const xb = $('.ql-extra-box'); if (xb) xb.checked = !!st.settings.extra;
+		if (A.extra) A.root.querySelectorAll('.ql-extra-box').forEach(b => { b.checked = A.extra.choices[+b.dataset.i].value === (st.settings.extra || false); });
 		const p = st.settings.path;
 		$('.ql-path-seg').innerHTML = A.paths.map(x => `<button class="seg-btn ${x.id === p.id ? 'active' : ''}" data-val="${x.id}">${esc(x.label)}</button>`).join('');
 		const def = A.paths.find(x => x.id === p.id) || A.paths[0];
@@ -466,7 +513,11 @@ window.QuickLearn = function (A) {
 	$('.ql-typecount-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.typeCount = +b.dataset.val; save(); renderTypePick(); });
 	$('.ql-level-slider').addEventListener('input', e => { st.settings.reviewLevel = +e.target.value; save(); renderReviewPick(); });
 	$('.ql-path-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.path.id = b.dataset.val; save(); renderHome(); });
-	if (A.extra) $('.ql-extra-box').addEventListener('change', e => { st.settings.extra = e.target.checked; save(); A.extra.set(e.target.checked); renderHome(); });
+	// at most one is on: ticking one unticks the other
+	if (A.extra) A.root.querySelectorAll('.ql-extra-box').forEach(b => b.addEventListener('change', () => {
+		st.settings.extra = b.checked ? A.extra.choices[+b.dataset.i].value : false;
+		save(); A.extra.set(st.settings.extra); renderHome();
+	}));
 	$('.ql-new-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.newPerDay = +b.dataset.val; save(); renderHome(); });
 	$('.ql-type-seg').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.typing = b.dataset.val === 'on'; save(); renderHome(); });
 	$('.ql-reset').addEventListener('click', async () => {
@@ -523,7 +574,7 @@ window.QuickLearn = function (A) {
 			type: 'practice', practice: true, deep: false, phase: null, queue: [], cur: null, answered: false,
 			reviews: [], dueAtStart: new Set(), pool: [], drawLeft: 0, drawn: 0, recent: [], asked: {}, styles: null,
 			placement: [], newIds: [], fix: [], list,
-			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
 			firstTry: {}, done: 0, total: list.length
 		};
 		A.setTabsVisible(false);
@@ -549,7 +600,7 @@ window.QuickLearn = function (A) {
 			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {},
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
 			placement: fresh.filter(id => A.isLearned(id)), newIds: fresh.filter(id => !A.isLearned(id)), fix: [],
-			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
 			firstTry: {}, done: 0, total: 0
 		};
 		const typeNew = st.settings.typing ? 1 : 0;
@@ -694,10 +745,10 @@ window.QuickLearn = function (A) {
 		const { id } = X.cur;
 		X.answered = true;
 		const fb = $('.ql-feedback');
-		fb.className = 'feedback ql-feedback ' + (ok ? 'good' : 'bad');
+		fb.className = 'feedback ql-feedback ' + Typo.fb(ok);
 		const ans = X.cur.kind === 'follow' ? `<span class="answer">${esc(X.cur.step.answer)}</span>`
 			: A.feedbackAnswer ? A.feedbackAnswer(id, hideNow()) : `<span class="answer">${esc(A.answerText(id))}</span>`;
-		fb.innerHTML = (ok ? `✓ Correct — ${ans}` : `✗ It's ${ans}`)
+		fb.innerHTML = (ok === 'near' ? `≈ Almost — it's ${ans}` : ok ? `✓ Correct — ${ans}` : `✗ It's ${ans}`)
 			+ (note ? `<span class="note">${note}</span>` : '');
 		const nb = $('.ql-next'); nb.hidden = false; nb.innerHTML = 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
@@ -709,6 +760,7 @@ window.QuickLearn = function (A) {
 	function grade(ok, missNote) {
 		const { id, kind, style } = X.cur;
 		const t = today();
+		if (ok === 'near') return gradeNear(id, kind, missNote);
 		if (kind === 'follow') {   // bonus: doesn't change the level, but Smart type review in this section remembers it
 			const f = X.stats.follow[X.cur.key] || (X.stats.follow[X.cur.key] = { label: X.cur.step.label, right: 0, n: 0 });
 			f.n++; if (ok) f.right++;
@@ -797,14 +849,29 @@ window.QuickLearn = function (A) {
 				add(X.phase === 'recall' ? 'It will come up again (or skip the rest of the typing).' : 'It will come up again.');
 			}
 		}
-		if (ok && followsOn() && (kind === 'review' || kind === 'fix')) {
-			const steps = followsFor(id);
-			X.queue.unshift(...steps.map(s => ({ id, kind: 'follow', key: s.key, style: 'type' })));
-			X.total += steps.length;
-			if (steps.length) add(`Now ${steps.map(s => s.label).join(', then ')}.`);
-		}
+		if (ok && (kind === 'review' || kind === 'fix')) askFollows(id, add);
 		save();
 		showFeedback(ok, note);
+	}
+	// one letter off: neither right nor wrong. Nothing is recorded, the level stays, and the session moves on
+	function gradeNear(id, kind, note) {
+		const t = today(), add = s => { note += ' ' + s; };
+		X.done++;
+		if (kind !== 'follow' && !(id in X.firstTry)) X.stats.near.add(id);
+		if (kind === 'placement') {   // a new one can't stay unlearned: it starts at the first level
+			st.items[id] = { box: 1, due: t + 1, intro: t, last: Date.now() }; logDay('learned'); X.stats.learned.push(id);
+			add('Starts at level 1, back tomorrow.');
+		} else if (kind === 'review' || kind === 'recall' || kind === 'fix') add(`Stays at ${lvlName(levelOf(id))}.`);
+		if (kind === 'review' || kind === 'fix') askFollows(id, add);
+		save();
+		showFeedback('near', note);
+	}
+	function askFollows(id, add) {
+		if (!followsOn()) return;
+		const steps = followsFor(id);
+		X.queue.unshift(...steps.map(s => ({ id, kind: 'follow', key: s.key, style: 'type' })));
+		X.total += steps.length;
+		if (steps.length) add(`Now ${steps.map(s => s.label).join(', then ')}.`);
 	}
 	function answerMC(opts, i) {
 		if (X.answered) return;
@@ -819,8 +886,8 @@ window.QuickLearn = function (A) {
 		if (!giveUp && !val) { inp.focus(); return; }
 		const r = giveUp ? { ok: false } : X.cur.kind === 'follow' ? X.cur.step.check(val) : A.checkTyped(X.cur.id, val);
 		inp.disabled = true; card.querySelectorAll('button:not(.ql-skip-typing)').forEach(b => { b.disabled = true; });
-		inp.className = 'ql-input ' + (r.ok ? 'good' : 'bad');
-		grade(r.ok, !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '');
+		inp.className = 'ql-input ' + Typo.fb(r.ok);
+		grade(r.ok, r.ok === 'near' ? Typo.note(val) : !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '');
 	}
 	$('.ql-next').addEventListener('click', () => { if (X && X.answered) nextStep(); });
 	document.addEventListener('keydown', e => {
@@ -857,9 +924,9 @@ window.QuickLearn = function (A) {
 		mb.innerHTML = `${X.practice ? 'Practice the ones I still missed' : 'Play just my mistakes'} (${lastMistakes.length})<span class="seg-note">doesn't count</span>`;
 		$('.ql-done-discard').hidden = !!X.practice;
 		if (X.practice) {
-			const n = X.list.length;
+			const n = X.list.length - s.near.size;
 			$('.ql-done-score').innerHTML = `${s.reviewRight} / ${n}<small>right first try · practice only, nothing saved to your stats</small>`;
-			$('.ql-done-list').innerHTML = X.list.map(m => `<li class="${s.missed.has(m.id) ? 'wrong' : 'right'}"><span>${esc(A.title(m.id))}</span><span class="res">${esc(A.answerText(m.id))}</span></li>`).join('');
+			$('.ql-done-list').innerHTML = X.list.map(m => `<li class="${s.missed.has(m.id) ? 'wrong' : s.near.has(m.id) ? 'near' : 'right'}"><span>${esc(A.title(m.id))}</span><span class="res">${esc(A.answerText(m.id))}</span></li>`).join('');
 			$('.ql-done-again').hidden = true;
 			X = null;
 			A.renderHome(levelOf, new Set(nextNew()), { LEVEL_COLORS, UP_NEXT_COLOR, MAX });
@@ -869,6 +936,7 @@ window.QuickLearn = function (A) {
 		lastType = X.type; lastDeep = X.deep;
 		const bits = [];
 		if (s.reviewed) bits.push(`${s.reviewRight} / ${s.reviewed} reviews right`);
+		if (s.near.size) bits.push(`${s.near.size} typo${s.near.size > 1 ? 's' : ''} not counted`);
 		if (s.typed.length) bits.push(`${s.typed.length} typed`);
 		Object.values(s.follow).forEach(f => bits.push(`${f.label}: ${f.right} / ${f.n}`));
 		bits.push(`${streak()} day streak 🔥`);
@@ -879,6 +947,8 @@ window.QuickLearn = function (A) {
 		if (s.promoted.length) html += '<li class="section">Moved up</li>' + [...new Set(s.promoted)].map(id => li(id, 'right', levelOf(id) >= MAX ? 'Mastered' : `L${levelOf(id)}`)).join('');
 		const practiced = [...new Set(s.practiced)].filter(id => !s.promoted.includes(id) && !s.missed.has(id));
 		if (practiced.length) html += '<li class="section">Extra practice (level kept)</li>' + practiced.map(id => li(id, 'right', `L${levelOf(id)}`)).join('');
+		const near = [...s.near].filter(id => !s.missed.has(id) && !s.learned.includes(id) && !s.promoted.includes(id) && !practiced.includes(id));
+		if (near.length) html += '<li class="section">One-letter typos (level kept)</li>' + near.map(id => li(id, 'near', `L${levelOf(id)}`)).join('');
 		const missed = [...s.missed];
 		if (missed.length) html += '<li class="section">Tricky ones (back tomorrow)</li>' + missed.map(id => li(id, 'wrong', '')).join('');
 		$('.ql-done-list').innerHTML = html;

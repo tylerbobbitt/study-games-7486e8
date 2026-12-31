@@ -5,16 +5,6 @@
 	const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 	const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) {
-			const cur = [i];
-			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-			prev = cur;
-		}
-		return prev[n];
-	}
 
 	// ---------- data ----------
 	const CATS = window.ELEMENT_CATS, ALTS = window.ELEMENT_ALTS || {};
@@ -50,6 +40,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { seen: 0, right: 0, learned: false, learnN: 0, learnRight: 0, testN: 0, testRight: 0, last: null });
 		p.seen++; if (correct) p.right++;
 		if (mode === 'test') { p.testN++; if (correct) { p.testRight++; p.learned = true; } else p.learned = false; }
@@ -296,27 +287,27 @@
 		return shuffle([e, ...near]).map(c => ({ label: kind === 'sym' ? c.sym : c.name, ok: c.id === e.id,
 			note: c.id === e.id ? '' : (kind === 'sym' ? `${c.sym} is ${c.name}.` : `${c.name} is ${c.sym}, number ${c.n}.`) }));
 	}
+	const NAME_FORMS = Typo.lazy(() => EL.flatMap(e => [e.name, ...(ALTS[e.id] || [])].map(norm)));
 	function checkAnswer(e, kind, input) {
 		const g = norm(input);
 		if (!g) return { ok: false };
 		if (kind === 'sym') return { ok: g === norm(e.sym) };
 		const opts = [e.name, ...(ALTS[e.id] || [])].map(norm);
-		if (opts.includes(g)) return { ok: true };
-		return { ok: false, close: opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(opts, g, NAME_FORMS);
 	}
 	function answer(ok, clicked, note) {
 		if (G.answered) return;
 		const e = byId[G.qs[G.i]];
 		G.answered = true; G.lastOk = ok;
-		if (ok) G.right++;
+		if (ok === true) G.right++;
 		G.results.push({ id: e.id, ok, yours: G.yours || null });
 		G.yours = null;
 		record(e.id, G.mode === 'test' ? 'test' : 'learn', ok);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (ok ? 'good' : 'bad');
+		fb.className = 'feedback ' + (Typo.fb(ok));
 		const ans = `<span class="answer">${esc(e.sym)} · ${esc(e.name)}</span> <span class="muted">(${e.n})</span>`;
 		const clickNote = clicked && clicked !== e.id ? `You clicked ${esc(byId[clicked].name)} (${esc(byId[clicked].sym)}).` : '';
-		fb.innerHTML = (ok ? `✓ Correct — ${ans}` : `✗ It's ${ans}`) + `<span class="note">${esc(catLine(e))}${note ? ' · ' + esc(note) : ''}${clickNote ? ' · ' + clickNote : ''}</span>`;
+		fb.innerHTML = (ok === 'near' ? `≈ Almost — it's ${ans}` : ok ? `✓ Correct — ${ans}` : `✗ It's ${ans}`) + `<span class="note">${esc(catLine(e))}${note ? ' · ' + esc(note) : ''}${clickNote ? ' · ' + clickNote : ''}</span>`;
 		document.querySelectorAll('.mc-option').forEach(b => { b.disabled = true; if (b.dataset.ok) b.classList.add('correct'); });
 		$('#test-input').disabled = true; $('#test-submit').disabled = true; $('#test-giveup').disabled = true;
 		$('#play-score').textContent = `${G.right} correct`;
@@ -330,9 +321,9 @@
 		const e = byId[G.qs[G.i]], inp = $('#test-input'), v = inp.value.trim();
 		if (!giveUp && !v) { inp.focus(); return; }
 		const r = giveUp ? { ok: false } : checkAnswer(e, QT[G.qtype].answer, v);
-		inp.className = r.ok ? 'good' : 'bad';
+		inp.className = Typo.fb(r.ok);
 		G.yours = giveUp ? null : v;
-		answer(r.ok, null, !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${v}”).` : `You typed “${v}”.`) : '');
+		answer(r.ok, null, r.ok === 'near' ? Typo.note(v, true) : !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${v}”).` : `You typed “${v}”.`) : '');
 	}
 	$('#test-submit').addEventListener('click', () => submitTyped(false));
 	$('#test-input').addEventListener('keydown', ev => { if (ev.key === 'Enter' && G && !G.answered) { ev.preventDefault(); ev.stopPropagation(); submitTyped(false); } });
@@ -356,15 +347,15 @@
 	});
 	function summary() {
 		show('summary');
-		const n = G.results.length, r = G.results.filter(x => x.ok).length;
-		$('#summary-score').innerHTML = `${r} / ${n} <small>${n ? Math.round(100 * r / n) : 0}%</small>`;
-		const row = x => { const e = byId[x.id]; return `<li class="${x.ok ? 'right' : 'wrong'}"><span>${e.n} · ${esc(e.sym)} — ${esc(e.name)}${x.yours ? `<span class="yours">you typed “${esc(x.yours)}”</span>` : ''}</span><span class="res">${x.ok ? '✓' : '✗'}</span></li>`; };
-		const wrong = G.results.filter(x => !x.ok), right = G.results.filter(x => x.ok);
+		const n = Typo.counted(G.results), r = G.results.filter(x => x.ok === true).length;
+		$('#summary-score').innerHTML = `${r} / ${n} <small>${n ? Math.round(100 * r / n) : 0}%${Typo.tail(G.results)}</small>`;
+		const row = x => { const e = byId[x.id]; return `<li class="${Typo.cls(x.ok)}"><span>${e.n} · ${esc(e.sym)} — ${esc(e.name)}${x.yours ? `<span class="yours">you typed “${esc(x.yours)}”</span>` : ''}</span><span class="res">${Typo.sym(x.ok)}</span></li>`; };
+		const wrong = G.results.filter(x => !x.ok), right = G.results.filter(x => x.ok === true);
 		$('#summary-list').innerHTML = (wrong.length ? '<li class="section">Missed</li>' + wrong.map(row).join('') : '')
-			+ (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
+			+ Typo.listHTML(G.results, row) + (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
 		$('#redo-btn').hidden = !wrong.length;
-		const missed = new Set(wrong.map(x => x.id));
-		drawTable({ fill: e => missed.has(e.id) ? '#ff6b6b' : G.first.includes(e.id) ? '#3ddc84' : '#3a1752', label: () => 'full', tip: fullTip });
+		const missed = new Set(wrong.map(x => x.id)), typos = new Set(G.results.filter(x => x.ok === 'near').map(x => x.id));
+		drawTable({ fill: e => missed.has(e.id) ? '#ff6b6b' : typos.has(e.id) ? '#ffd166' : G.first.includes(e.id) ? '#3ddc84' : '#3a1752', label: () => 'full', tip: fullTip });
 		$('#map-help').textContent = 'Green = right · red = missed';
 	}
 	$('#redo-btn').addEventListener('click', () => { const ids = G.results.filter(x => !x.ok).map(x => x.id); startRound(ids); });

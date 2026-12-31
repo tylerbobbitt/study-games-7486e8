@@ -88,3 +88,10 @@ details.more[open] .more-sum { visibility: hidden; }
 .ql-extra { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.7rem 0 0.8rem; font-size: 0.88rem; line-height: 1.35; cursor: pointer; }
 .ql-extra input { margin-top: 0.15rem; flex: none; }
 .ql-new-wrap[hidden] { display: none; }
+
+/* one-letter typos: neither right nor wrong */
+.feedback.near { color: #ffd166; }
+.input-row input.near, .ql-input.near { outline: 2px solid #ffd166; }
+.result-list li.near .res { color: #ffd166; }
+.res-near { fill: rgba(255, 209, 102, 0.8) !important; }
+.park-dot.dot-near, .city-dot.near { fill: #ffd166; }

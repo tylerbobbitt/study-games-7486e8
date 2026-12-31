@@ -32,6 +32,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { learnN: 0, learnRight: 0, testN: 0, testRight: 0, lastLearn: null, lastTest: null, learned: false });
 		const now = Date.now();
 		if (mode === 'test') { p.testN++; p.lastTest = now; if (correct) { p.testRight++; p.learned = true; } else p.learned = false; }
@@ -48,12 +49,6 @@
 	const TRANSLIT = { 'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i', 'ħ': 'h', 'ŧ': 't' };
 	const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[øæœßłđðþıħŧ]/g, c => TRANSLIT[c]);
 	const norm = s => plain(s).replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
-		return prev[n];
-	}
 	// accepted forms of a person's name: full name, any trailing part (last name, "Del Toro", "Downey Jr."),
 	// or first name + any trailing part, skipping middle names/initials ("Michael Jordan" for Michael B. Jordan)
 	function nameForms(name) {
@@ -82,16 +77,19 @@
 		forms.delete('');
 		return [...forms];
 	}
-	function matchForms(forms, input) {
+	// all: every real answer of that kind; typing a different one is wrong, not a typo
+	function matchForms(forms, input, all) {
 		const g = norm(input);
 		if (!g) return { ok: false };
-		if (forms.includes(g)) return { ok: true };
-		return { ok: false, close: forms.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(forms, g, all);
 	}
 	const TEAM_FORMS = { '80-director': ['coenbrothers', 'thecoenbrothers', 'coens', 'thecoens'], '95-director': ['daniels', 'thedaniels'] };
+	const PERSON_FORMS = Typo.lazy(() => ALLQ.filter(isPerson).flatMap(q => q.noms.flatMap(n => [n.name, ...(n.names || [])].flatMap(nameForms))).concat(...Object.values(TEAM_FORMS)));
+	const FILM_FORMS = Typo.lazy(() => ALLQ.flatMap(q => q.noms.flatMap(n => n.film.flatMap(filmForms))));
+	const ROLE_FORMS = Typo.lazy(() => ALLQ.flatMap(q => q.noms.flatMap(n => (n.role || []).flatMap(roleForms))));
 	const checkPerson = (q, input) => {
 		const forms = q.winners.flatMap(n => [n.name, ...(n.names || [])].flatMap(nameForms)).concat(TEAM_FORMS[q.id] || []);
-		return matchForms(forms, input);
+		return matchForms(forms, input, PERSON_FORMS);
 	};
 	// a character's name: the whole thing, or any run of its words without titles ("Lecter", "Hannibal Lecter" for Dr. Hannibal Lecter)
 	const ROLE_TITLE = /^(dr|mr|mrs|ms|miss|sir|dame|lady|lord|captain|capt|col|colonel|general|gen|sgt|sergeant|father|sister|brother|king|queen|prince|princess|aunt|uncle|judge|professor|prof|the|detective|det|officer|lieutenant|lt|major|reverend|rev|of)\.?$/i;
@@ -105,10 +103,10 @@
 		forms.delete('');
 		return [...forms];
 	}
-	const checkRole = (q, input) => matchForms(q.winners.flatMap(n => (n.role || []).flatMap(roleForms)), input);
+	const checkRole = (q, input) => matchForms(q.winners.flatMap(n => (n.role || []).flatMap(roleForms)), input, ROLE_FORMS);
 	const checkFilm = (q, input, winnersOnly = true) => {
 		const src = winnersOnly ? q.winners : q.noms;
-		return matchForms(src.flatMap(n => n.film.flatMap(filmForms)), input);
+		return matchForms(src.flatMap(n => n.film.flatMap(filmForms)), input, FILM_FORMS);
 	};
 
 	// ---------- state ----------
@@ -265,7 +263,7 @@
 		const res = {}; S.results.forEach(r => { res[r.id] = r.correct; });
 		const inSet = new Set(S.fullSet);
 		drawGrid({
-			fill: q => q.id in res ? (res[q.id] ? '#3ddc84' : '#ff6b6b') : (inSet.has(q.id) ? '#3ddc84' : 'var(--cell)'),
+			fill: q => q.id in res ? (Typo.color(res[q.id])) : (inSet.has(q.id) ? '#3ddc84' : 'var(--cell)'),
 			tip: q => `<b>${qTitle(q)}</b><br>${esc(winnerText(q))}`
 		});
 		$('#grid-help').innerHTML = '<span class="key green"></span> right <span class="key red"></span> missed';
@@ -324,11 +322,13 @@
 		catBox.appendChild(l);
 	}); };
 	renderCatChecks();
-	function setExtras(on) {
-		if (on === CATS.length > CORE.length) return;
-		CATS.splice(0, CATS.length, ...CORE, ...(on ? EXTRA : []));
+	// which: false = the five main awards, 'director' = plus Director, true = plus Director and both Screenplays
+	function setExtras(which) {
+		const add = which === 'director' ? ['director'] : which ? EXTRA : [], want = [...CORE, ...add];
+		if (want.join() === CATS.join()) return;
+		CATS.splice(0, CATS.length, ...want);
 		Q.splice(0, Q.length, ...ALLQ.filter(q => CATS.includes(q.cat)));
-		EXTRA.forEach(c => { if (on) S.cats.add(c); else S.cats.delete(c); });
+		EXTRA.forEach(c => { if (add.includes(c)) S.cats.add(c); else S.cats.delete(c); });
 		renderCatChecks(); updateSetup(); updateProgress();
 	}
 	bindSeg('count', v => { S.count = v; updateSetup(); });
@@ -416,7 +416,7 @@
 		S.answered = false; S.mcStep = 0; S.mcPick = null;
 		const q = byId[S.queue[S.idx]];
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / S.queue.length) + '%';
 		$('#play-prompt').innerHTML = `${askWhat(q)} at the <strong>${q.year}</strong> Oscars?${wantFilm(q) ? ' <span class="muted">And for which film?</span>' : ''}`;
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
@@ -489,15 +489,17 @@
 		const r2 = wantFilm(q) ? (giveUp ? { ok: false } : checkFilm(q, fval)) : { ok: true };
 		[inp, fin].forEach(x => { x.disabled = true; });
 		$('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		inp.className = r1.ok ? 'good' : 'bad';
-		if (wantFilm(q)) fin.className = r2.ok ? 'good' : 'bad';
+		inp.className = Typo.fb(r1.ok);
+		if (wantFilm(q)) fin.className = Typo.fb(r2.ok);
 		const notes = [];
 		if (!giveUp) {
+			if (r1.ok === 'near') notes.push(Typo.note(val));
+			if (wantFilm(q) && r2.ok === 'near') notes.push('Film: ' + Typo.note(fval));
 			if (!r1.ok) notes.push(r1.close ? `So close on the ${isPerson(q) ? 'name' : 'title'} — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`);
 			if (wantFilm(q) && !r2.ok) notes.push(r2.close ? `Film was close — check the spelling (“${esc(fval)}”).` : `Film: you typed “${esc(fval)}”.`);
 			if (r1.ok && wantFilm(q) && !r2.ok) notes.unshift('Right winner, wrong film.');
 		}
-		finishAnswer(q, r1.ok && r2.ok, giveUp ? '' : (wantFilm(q) ? `${val} — ${fval}` : val), notes.join('<br>'));
+		finishAnswer(q, Typo.all([r1.ok, r2.ok]), giveUp ? '' : (wantFilm(q) ? `${val} — ${fval}` : val), notes.join('<br>'));
 	}
 	$('#test-submit').addEventListener('click', () => answerTyped(false));
 	$('#test-giveup').addEventListener('click', () => answerTyped(true));
@@ -514,10 +516,10 @@
 		S.results.push({ id: q.id, correct, given });
 		record(q.id, S.mode, correct);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (correct ? 'good' : 'bad');
+		fb.className = 'feedback ' + (Typo.fb(correct));
 		const ans = esc(winnerText(q));
-		fb.innerHTML = (correct ? `✓ Correct — <span class="answer">${ans}</span>` : `✗ It was <span class="answer">${ans}</span>`) + (note ? `<span class="note">${note}</span>` : '');
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		fb.innerHTML = (correct === 'near' ? `≈ Almost — it's <span class="answer">${ans}</span>` : correct ? `✓ Correct — <span class="answer">${ans}</span>` : `✗ It was <span class="answer">${ans}</span>`) + (note ? `<span class="note">${note}</span>` : '');
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		const last = S.idx === S.queue.length - 1;
 		const nb = $('#next-btn'); nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
@@ -589,23 +591,25 @@
 
 	// ---------- summary ----------
 	function showSummary() {
-		const right = S.results.filter(r => r.correct), wrong = S.results.filter(r => !r.correct);
+		const right = S.results.filter(r => r.correct === true), wrong = S.results.filter(r => !r.correct);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${S.results.length}<small>${wrong.length ? `${wrong.length} to go` : (S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}</small>`;
+		$('#summary-score').innerHTML = `${right.length} / ${Typo.counted(S.results)}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
 		const list = $('#summary-list'); list.innerHTML = '';
 		const row = r => {
 			const q = byId[r.id];
-			const li = document.createElement('li'); li.className = r.correct ? 'right' : 'wrong';
-			const yours = !r.correct ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
-			li.innerHTML = `<span>${esc(qTitle(q))}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${esc(winnerText(q))}</span>`;
+			const li = document.createElement('li'); li.className = Typo.cls(r.correct);
+			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
+			li.innerHTML = `<span>${esc(qTitle(q))}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(winnerText(q))}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		const byTime = (a, b) => byId[a.id].cer - byId[b.id].cer;
 		if (wrong.length) { list.appendChild(section('Missed')); wrong.sort(byTime).forEach(r => list.appendChild(row(r))); }
+		const near = S.results.filter(r => r.correct === 'near');
+		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.sort(byTime).forEach(r => list.appendChild(row(r))); }
 		if (right.length) { list.appendChild(section('Got right')); right.sort(byTime).forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
 		show('summary');
@@ -690,7 +694,10 @@
 		storageKey: 'oscarsTrainer.quicklearn.v1',
 		get allIds() { return Q.map(q => q.id); },
 		exists: id => !!byId[id] && CATS.includes(byId[id].cat),
-		extra: { label: 'Also learn Director and Screenplay', note: 'Three more awards a year: Director, Original Screenplay and Adapted Screenplay. What you\'ve already learned is kept either way.', set: setExtras },
+		extra: { set: setExtras, choices: [
+			{ value: 'director', label: 'Also learn Director', note: 'One more award a year (6 in all). Catches up on the years you\'ve already learned first.' },
+			{ value: true, label: 'Also learn Director and Screenplay', note: 'Three more awards a year: Director, Original Screenplay and Adapted Screenplay. What you\'ve already learned is kept either way.' }
+		] },
 		// Year by year: each learning session is one ceremony, or whatever is left of it
 		newBatch: (id, p) => (p.id === 'years' ? { key: byId[id].cer, label: `${byId[id].year}` + (byId[id].year === 1930 ? ` (${ord(byId[id].cer)} ceremony)` : '') } : null),
 		paths: [

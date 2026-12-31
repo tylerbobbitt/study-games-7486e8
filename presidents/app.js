@@ -29,6 +29,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { learnN: 0, learnRight: 0, testN: 0, testRight: 0, lastLearn: null, lastTest: null, learned: false });
 		const now = Date.now();
 		if (mode === 'test') { p.testN++; p.lastTest = now; if (correct) { p.testRight++; p.learned = true; } else p.learned = false; }
@@ -42,12 +43,6 @@
 	const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 	const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 	const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
-		return prev[n];
-	}
 	// accepted forms of a name: full name, any trailing part (last name, "Van Buren"), or first name + last name skipping middles
 	function nameForms(name) {
 		const toks = name.split(/\s+/).filter(Boolean);
@@ -69,23 +64,24 @@
 	})();
 	const presForms = p => p.only ? [...new Set([norm(p.name), ...p.only.map(norm)])]
 		: [...new Set([...nameForms(p.name), ...(p.alt || []).flatMap(nameForms)])];
-	function matchForms(forms, input) {
+	function matchForms(forms, input, all) {
 		const g = norm(input);
 		if (!g) return { ok: false };
-		if (forms.includes(g)) return { ok: true };
-		return { ok: false, close: forms.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(forms, g, all);
 	}
 	// which president(s) does this typed text name? (used to say "that was the 22nd and 24th")
 	const whoIs = input => { const g = norm(input); return g ? P.filter(p => presForms(p).includes(g)) : []; };
+	const PRES_FORMS = Typo.lazy(() => P.flatMap(presForms).concat([...FAMILY], 'georgebush'));
 	function checkPres(p, input) {
-		const r = matchForms(presForms(p), input);
+		const r = matchForms(presForms(p), input, PRES_FORMS);
 		const g = norm(input);
 		if (!r.ok && ((FAMILY.has(g) && lastName(p.name) === g) || (g === 'georgebush' && lastName(p.name) === 'bush'))) return { ok: false, ambiguous: true, close: true };
 		// same person, other term (Cleveland 22/24, Trump 45/47) counts only for that number
 		return r;
 	}
 	const vpForms = p => [...new Set(p.vp.flatMap(nameForms))];
-	const checkVP = (p, input) => matchForms(vpForms(p), input);
+	const VP_FORMS = Typo.lazy(() => P.flatMap(vpForms));
+	const checkVP = (p, input) => matchForms(vpForms(p), input, VP_FORMS);
 	const PARTY_FORMS = {
 		'Democratic': ['democratic', 'democrat', 'democrats', 'dem', 'dems', 'd', 'democratic party'],
 		'Republican': ['republican', 'republicans', 'gop', 'rep', 'r', 'republican party'],
@@ -96,7 +92,8 @@
 		'National Union': ['national union', 'union', 'national union party'],
 		'Unaffiliated': ['unaffiliated', 'none', 'no party', 'independent', 'nonpartisan', 'non partisan', 'no', 'nothing']
 	};
-	const checkParty = (p, input) => matchForms(p.party.flatMap(x => (PARTY_FORMS[x] || [x]).map(norm)), input);
+	const PARTY_ALL = Typo.lazy(() => Object.values(PARTY_FORMS).flat().map(norm));
+	const checkParty = (p, input) => matchForms(p.party.flatMap(x => (PARTY_FORMS[x] || [x]).map(norm)), input, PARTY_ALL);
 	const fmtDate = d => d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 	const shortDate = t => t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 	// a moment in this president's time in office, as a year when the whole year was theirs, otherwise a date
@@ -160,8 +157,8 @@
 	}
 	function renderResultsTiles() {
 		currentRender = renderResultsTiles;
-		const res = {}; S.results.forEach(r => { res[r.pid] = r.correct && r.bonusOk; });
-		drawTiles({ fill: p => p.id in res ? (res[p.id] ? '#3ddc84' : '#ff6b6b') : null, off: p => !(p.id in res) });
+		const res = {}; S.results.forEach(r => { res[r.pid] = Typo.all([r.correct, r.bonusOk]); });
+		drawTiles({ fill: p => p.id in res ? (Typo.color(res[p.id])) : null, off: p => !(p.id in res) });
 		$('#tiles-help').innerHTML = '<span class="key green"></span> right <span class="key red"></span> missed something';
 	}
 
@@ -299,7 +296,7 @@
 		const q = curQ();
 		S.steps = [q.kind === 'vp' ? 'vpmain' : 'main'];
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${S.queue.length}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / S.queue.length) + '%';
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
 		$('#next-btn').hidden = true;
@@ -370,9 +367,9 @@
 			fb.innerHTML = `<span class="note">Which ${esc(val)}? Add a first name or initials (e.g. “${lastName(p.name) === 'bush' ? 'George W. Bush or H. W. Bush' : 'first name + last name'}”).</span>`;
 			inp.select(); return;
 		}
-		inp.disabled = true; inp.className = r.ok ? 'good' : 'bad';
+		inp.disabled = true; inp.className = Typo.fb(r.ok);
 		$('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		let note = '';
+		let note = r.ok === 'near' ? Typo.note(val) : '';
 		if (!giveUp && !r.ok) {
 			const who = step === 'main' ? whoIs(val).filter(o => o.name !== p.name) : [];
 			note = who.length ? `${esc(who[0].name)} was the ${who.map(o => ord(o.n)).join(' and ')} president.`
@@ -395,8 +392,8 @@
 		if (S.step === 0) S.steps = S.steps.concat(ok ? followSteps(q) : []);
 		const more = S.step < S.steps.length - 1;
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (ok ? 'good' : 'bad');
-		fb.innerHTML = (ok ? `✓ Correct — <span class="answer">${esc(stepAnswer(q, step))}</span>` : `✗ It was <span class="answer">${esc(stepAnswer(q, step))}</span>`)
+		fb.className = 'feedback ' + (Typo.fb(ok));
+		fb.innerHTML = (ok === 'near' ? `≈ Almost — it's <span class="answer">${esc(stepAnswer(q, step))}</span>` : ok ? `✓ Correct — <span class="answer">${esc(stepAnswer(q, step))}</span>` : `✗ It was <span class="answer">${esc(stepAnswer(q, step))}</span>`)
 			+ (note ? `<span class="note">${note}</span>` : '') + (more ? `<span class="note">Next: ${STEP_NAME[S.steps[S.step + 1]]}…</span>` : '');
 		if (S.step === 0) record(q.pid, S.mode, ok);
 		if (more) {
@@ -411,8 +408,8 @@
 		const q = curQ();
 		S.answered = true;
 		const main = S.stepRes[0], bonus = S.stepRes.slice(1);
-		S.results.push({ pid: q.pid, kind: q.kind, when: q.when, correct: main.ok, given: main.given, bonus, bonusOk: bonus.every(b => b.ok) });
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		S.results.push({ pid: q.pid, kind: q.kind, when: q.when, correct: main.ok, given: main.given, bonus, bonusOk: Typo.all(bonus.map(b => b.ok)) });
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		const last = S.idx === S.queue.length - 1;
 		const nb = $('#next-btn'); nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
@@ -470,10 +467,10 @@
 	const qTitle = r => { const p = byId[r.pid]; return r.kind === 'year' ? `President ${r.when.label}` : r.kind === 'vp' ? `${p.name}'s VP` : `${ord(p.n)} president`; };
 	const rAnswer = r => { const p = byId[r.pid]; return r.kind === 'vp' ? vpText(p) : p.name; };
 	function showSummary() {
-		const bad = S.results.filter(r => !r.correct || !r.bonusOk), right = S.results.filter(r => r.correct);
+		const bad = S.results.filter(r => !r.correct || !r.bonusOk), right = S.results.filter(r => r.correct === true);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${S.results.length}<small>${bad.length ? `${bad.length} to go` : (S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}</small>`;
-		const tally = k => { const xs = S.results.flatMap(r => r.bonus.filter(b => b.step === k)); return xs.length ? `${xs.filter(b => b.ok).length} / ${xs.length}` : ''; };
+		$('#summary-score').innerHTML = `${right.length} / ${Typo.counted(S.results)}<small>${bad.length ? `${bad.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
+		const tally = k => { const xs = S.results.flatMap(r => r.bonus.filter(b => b.step === k && b.ok !== 'near')); return xs.length ? `${xs.filter(b => b.ok === true).length} / ${xs.length}` : ''; };
 		const bits = [tally('party') && `party: ${tally('party')}`, tally('vpf') && `vice president: ${tally('vpf')}`].filter(Boolean);
 		$('#summary-bonus').textContent = bits.length ? 'Bonus questions · ' + bits.join(' · ') : '';
 		$('#redo-btn').hidden = !bad.length;
@@ -481,16 +478,19 @@
 		$('#replay-btn').className = bad.length ? 'btn-secondary' : 'btn-primary';
 		const list = $('#summary-list'); list.innerHTML = '';
 		const row = r => {
-			const li = document.createElement('li'); li.className = r.correct && r.bonusOk ? 'right' : 'wrong';
-			const yours = !r.correct ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>`
-				: !r.bonusOk ? `<span class="yours">Missed the ${r.bonus.filter(b => !b.ok).map(b => b.step === 'party' ? 'party' : 'vice president').join(' and ')}</span>` : '';
-			li.innerHTML = `<span>${esc(qTitle(r))}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${esc(rAnswer(r))}</span>`;
+			const li = document.createElement('li'); li.className = Typo.cls(Typo.all([r.correct, r.bonusOk]));
+			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>`
+				: !r.bonusOk ? `<span class="yours">Missed the ${r.bonus.filter(b => !b.ok).map(b => b.step === 'party' ? 'party' : 'vice president').join(' and ')}</span>`
+				: r.bonusOk === 'near' ? `<span class="yours">Typo in the ${r.bonus.filter(b => b.ok === 'near').map(b => b.step === 'party' ? 'party' : 'vice president').join(' and ')}</span>` : '';
+			li.innerHTML = `<span>${esc(qTitle(r))}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(rAnswer(r))}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		const byN = (a, b) => byId[a.pid].n - byId[b.pid].n;
 		if (bad.length) { list.appendChild(section('Missed')); bad.sort(byN).forEach(r => list.appendChild(row(r))); }
-		const good = S.results.filter(r => r.correct && r.bonusOk);
+		const near = S.results.filter(r => Typo.all([r.correct, r.bonusOk]) === 'near');
+		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.sort(byN).forEach(r => list.appendChild(row(r))); }
+		const good = S.results.filter(r => Typo.all([r.correct, r.bonusOk]) === true);
 		if (good.length) { list.appendChild(section('Got right')); good.sort(byN).forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
 		show('summary');

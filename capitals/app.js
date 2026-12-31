@@ -37,6 +37,7 @@
 		p.lastTest = p.testN ? p.last : null;
 	});
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { seen: 0, right: 0, testRight: 0, testWrong: 0, learned: false,
 			learnN: 0, learnRight: 0, testN: 0, lastLearn: null, lastTest: null });
 		const now = Date.now();
@@ -66,24 +67,13 @@
 			.replace(/\bsaint\b/g, 'st').replace(/\bste\b/g, 'st')
 			.replace(/[^a-z0-9]/g, '');
 	}
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) {
-			const cur = [i];
-			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-			prev = cur;
-		}
-		return prev[n];
-	}
 	const answersFor = c => [c.capital, ...(c.alts || [])];
+	const CAP_FORMS = Typo.lazy(() => ALL.filter(c => c.capital).flatMap(c => answersFor(c).map(norm)));   // every real answer: typing another one is wrong, not a typo
 	function checkTyped(c, input) {
 		const g = norm(input);
 		if (!g) return { ok: false, empty: true };
 		const opts = answersFor(c).map(norm);
-		if (opts.includes(g)) return { ok: true };
-		const close = opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1));
-		return { ok: false, close };
+		return Typo.grade(opts, g, CAP_FORMS);
 	}
 
 	// ---------- state ----------
@@ -202,7 +192,7 @@
 		mapG.append('path').attr('class', 'sphere').attr('d', path({ type: 'Sphere' }));
 		mapG.append('path').attr('class', 'graticule').attr('d', path(d3.geoGraticule10()));
 		mapG.append('g').selectAll('path').data(ALL).join('path')
-			.attr('class', c => 'country' + (c.id in res ? (res[c.id] ? ' res-right' : ' res-wrong') : (S.fullSet.includes(c.id) ? ' res-right' : '')))
+			.attr('class', c => 'country' + (c.id in res ? (' res-' + Typo.cls(res[c.id])) : (S.fullSet.includes(c.id) ? ' res-right' : '')))
 			.attr('fill', 'var(--land)')
 			.attr('d', c => path(c.feature))
 			.on('mousemove', (ev, c) => showTip(ev, c.playable ? `${c.name} — ${c.capital}` : c.name))
@@ -474,7 +464,7 @@
 		const c = byId[S.queue[S.idx]];
 		const total = S.queue.length;
 		$('#play-progress').textContent = `Question ${S.idx + 1} of ${total}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		$('#qbar-fill').style.width = (100 * S.idx / total) + '%';
 		$('#play-prompt').innerHTML = promptFor(c, false);
 		const fb = $('#play-feedback'); fb.className = 'feedback'; fb.innerHTML = '';
@@ -517,12 +507,12 @@
 		S.results.push({ id: c.id, correct, given });
 		record(c.id, S.mode, correct);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (correct ? 'good' : 'bad');
+		fb.className = 'feedback ' + (Typo.fb(correct));
 		const alts = (c.alts || []).length ? `<span class="note">Also accepted: ${c.alts.map(esc).join(', ')}</span>` : '';
-		fb.innerHTML = (correct ? `✓ Correct — ${answerLine(c)}` : `✗ It's ${answerLine(c)}`)
+		fb.innerHTML = (correct === 'near' ? `≈ Almost — it's ${answerLine(c)}` : correct ? `✓ Correct — ${answerLine(c)}` : `✗ It's ${answerLine(c)}`)
 			+ (extraNote ? `<span class="note">${extraNote}</span>` : '') + alts;
 		$('#play-prompt').innerHTML = promptFor(c, true);
-		$('#play-score').textContent = `${S.results.filter(r => r.correct).length} correct`;
+		$('#play-score').textContent = `${S.results.filter(r => r.correct === true).length} correct`;
 		const last = S.idx === S.queue.length - 1;
 		const nb = $('#next-btn'); nb.hidden = false; nb.innerHTML = last ? 'See results &rarr;' : 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
@@ -550,8 +540,8 @@
 		if (!giveUp && !val) { inp.focus(); return; }
 		const r = giveUp ? { ok: false } : checkTyped(c, val);
 		inp.disabled = true; $('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		inp.className = r.ok ? 'good' : 'bad';
-		let note = '';
+		inp.className = Typo.fb(r.ok);
+		let note = r.ok === 'near' ? Typo.note(val) : '';
 		if (!r.ok && r.close) note = `So close — check the spelling (you typed “${esc(val)}”).`;
 		else if (!r.ok && !giveUp) note = `You typed “${esc(val)}”.`;
 		finishAnswer(c, r.ok, giveUp ? '' : val, note);
@@ -581,24 +571,26 @@
 	});
 
 	function showSummary() {
-		const right = S.results.filter(r => r.correct);
+		const right = S.results.filter(r => r.correct === true);
 		const wrong = S.results.filter(r => !r.correct);
-		const total = S.results.length;
+		const total = Typo.counted(S.results);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}</small>`;
+		$('#summary-score').innerHTML = `${right.length} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
 		const list = $('#summary-list'); list.innerHTML = '';
 		const row = (r) => {
 			const c = byId[r.id];
-			const li = document.createElement('li'); li.className = r.correct ? 'right' : 'wrong';
-			const yours = !r.correct ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
-			li.innerHTML = `<span>${esc(c.name)}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${esc(c.capital)}</span>`;
+			const li = document.createElement('li'); li.className = Typo.cls(r.correct);
+			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
+			li.innerHTML = `<span>${esc(c.name)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(c.capital)}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		if (wrong.length) { list.appendChild(section('Missed')); wrong.forEach(r => list.appendChild(row(r))); }
+		const near = S.results.filter(r => r.correct === 'near');
+		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.forEach(r => list.appendChild(row(r))); }
 		if (right.length) { list.appendChild(section('Got right')); right.forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
 		show('summary');
@@ -803,12 +795,12 @@
 		BHS: ['Bahamas'], GMB: ['Gambia']
 	};
 	const normName = s => norm(String(s).replace(/^\s*the\s+/i, ''));
+	const NAME_FORMS = Typo.lazy(() => ALL.flatMap(c => [c.name, ...(NAME_ALTS[c.id] || [])].map(normName)));
 	function checkName(c, input) {
 		const g = normName(input);
 		if (!g) return { ok: false };
 		const opts = [c.name, ...(NAME_ALTS[c.id] || [])].map(normName);
-		if (opts.includes(g)) return { ok: true };
-		return { ok: false, close: opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		return Typo.grade(opts, g, NAME_FORMS);
 	}
 	const KM = 6371;
 	const kmBetween = (a, b) => d3.geoDistance(a, b) * KM;
@@ -885,7 +877,7 @@
 		M.answered = false; M.pin = null;
 		const c = byId[M.queue[M.idx]], n = M.queue.length;
 		$('#mini-progress').textContent = `Question ${M.idx + 1} of ${n}`;
-		$('#mini-score').textContent = `${M.results.filter(r => r.correct).length} correct`;
+		$('#mini-score').textContent = `${M.results.filter(r => r.correct === true).length} correct`;
 		$('#mini-bar').style.width = (100 * M.idx / n) + '%';
 		flagOnly(M.game === 'flag');
 		if (M.game === 'flag') $('#sidebar').scrollTop = 0;
@@ -1016,11 +1008,11 @@
 		M.answered = true; M.res = extra || {};
 		M.results.push(Object.assign({ id: c.id, correct }, extra || {}));
 		const fb = $('#mini-feedback');
-		fb.className = 'feedback ' + (correct ? 'good' : 'bad');
+		fb.className = 'feedback ' + (Typo.fb(correct));
 		const ans = M.game === 'pin' ? `<span class="answer">${esc(c.capital)}</span><span class="answer-country">, capital of <b>${esc(c.name)}</b></span>`
 			: `<span class="answer">${esc(c.name)}</span>${M.game === 'flag' ? '' : `<span class="answer-country"> · capital ${esc(c.capital)}</span>`}`;
-		fb.innerHTML = (correct ? `✓ Correct — ${ans}` : `✗ It's ${ans}`) + (note ? `<span class="note">${note}</span>` : '');
-		$('#mini-score').textContent = `${M.results.filter(r => r.correct).length} correct`;
+		fb.innerHTML = (correct === 'near' ? `≈ Almost — it's ${ans}` : correct ? `✓ Correct — ${ans}` : `✗ It's ${ans}`) + (note ? `<span class="note">${note}</span>` : '');
+		$('#mini-score').textContent = `${M.results.filter(r => r.correct === true).length} correct`;
 		if (M.game === 'flag') { $('#mini-flag').classList.add('small'); flagOnly(false); renderWorldPlain(); currentRender = renderMini; }
 		$('#mini-pin-idk').disabled = true;
 		const last = M.idx === M.queue.length - 1, nb = $('#mini-next');
@@ -1034,9 +1026,9 @@
 		if (!giveUp && !val) { inp.focus(); return; }
 		const r = giveUp ? { ok: false } : checkName(c, val);
 		inp.disabled = true; $('#mini-guess').disabled = true; $('#mini-idk').disabled = true;
-		inp.className = r.ok ? 'good' : 'bad';
+		inp.className = Typo.fb(r.ok);
 		miniAnswer(r.ok, { given: giveUp ? '' : val },
-			!r.ok && r.close ? `So close — check the spelling (you typed “${esc(val)}”).` : !r.ok && !giveUp ? `You typed “${esc(val)}”.` : '');
+			r.ok === 'near' ? Typo.note(val) : !r.ok && r.close ? `So close — check the spelling (you typed “${esc(val)}”).` : !r.ok && !giveUp ? `You typed “${esc(val)}”.` : '');
 	}
 	$('#mini-guess').addEventListener('click', () => miniTyped(false));
 	$('#mini-idk').addEventListener('click', () => miniTyped(true));
@@ -1056,28 +1048,28 @@
 		openMini();
 	});
 	function miniDone() {
-		const right = M.results.filter(r => r.correct), wrong = M.results.filter(r => !r.correct), n = M.results.length;
+		const right = M.results.filter(r => r.correct === true), wrong = M.results.filter(r => !r.correct), n = Typo.counted(M.results);
 		if (!M.isRedo) { MS.last[M.game] = `${right.length} / ${n}`; saveMS(); }
 		$('#mini-done-title').textContent = GAME_NAME[M.game] + (M.isRedo ? ' · redo complete' : ' · round complete');
 		const dists = M.results.filter(r => r.km != null).map(r => r.km);
 		const extra = M.game === 'pin' && dists.length ? ` · ${fmtKm(d3.median(dists))} off on average (median)` : '';
-		$('#mini-done-score').innerHTML = `${right.length} / ${n}<small>${wrong.length ? `${wrong.length} missed` : 'perfect! 🎉'}${extra}</small>`;
+		$('#mini-done-score').innerHTML = `${right.length} / ${n}<small>${wrong.length ? `${wrong.length} missed` : right.length ? 'perfect! 🎉' : ''}${extra}${Typo.tail(M.results)}</small>`;
 		$('#mini-redo').hidden = !wrong.length;
 		$('#mini-redo').textContent = `Redo the ${wrong.length} I missed`;
 		const row = r => {
 			const c = byId[r.id];
-			const yours = r.correct ? '' : `<span class="yours">${M.game === 'pin' ? (r.km != null ? `${fmtKm(r.km)} off` : 'Skipped') : r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>`;
+			const yours = r.correct === true ? '' : `<span class="yours">${M.game === 'pin' ? (r.km != null ? `${fmtKm(r.km)} off` : 'Skipped') : r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>`;
 			const left = M.game === 'flag' ? `${flagImg(c.id, 'mini-row-flag')} ` : '';
-			return `<li class="${r.correct ? 'right' : 'wrong'}"><span>${left}${esc(c.name)}${yours}</span><span class="res">${r.correct ? '✓' : '✗'} ${M.game === 'pin' ? esc(c.capital) + (r.correct ? ` <span class="muted">${fmtKm(r.km)}</span>` : '') : ''}</span></li>`;
+			return `<li class="${Typo.cls(r.correct)}"><span>${left}${esc(c.name)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${M.game === 'pin' ? esc(c.capital) + (r.correct ? ` <span class="muted">${fmtKm(r.km)}</span>` : '') : ''}</span></li>`;
 		};
 		$('#mini-done-list').innerHTML = (wrong.length ? '<li class="section">Missed</li>' + wrong.map(row).join('') : '')
-			+ (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
+			+ Typo.listHTML(M.results, row) + (right.length ? '<li class="section">Got right</li>' + right.map(row).join('') : '');
 		$('#mini-bar').style.width = '100%';
 		miniView('done');
 		// world map with the round's countries colored right / wrong
 		renderWorldPlain();
 		const res = Object.fromEntries(M.results.map(r => [r.id, r.correct]));
-		mapG.selectAll('path.country').attr('class', c => 'country' + (c.id in res ? (res[c.id] ? ' res-right' : ' res-wrong') : ''))
+		mapG.selectAll('path.country').attr('class', c => 'country' + (c.id in res ? (' res-' + Typo.cls(res[c.id])) : ''))
 			.on('mousemove', (ev, c) => showTip(ev, c.playable ? `${c.name} — ${c.capital}` : c.name)).on('mouseleave', hideTip);
 	}
 	$('#mini-redo').addEventListener('click', () => { const m = M.results.filter(r => !r.correct).map(r => r.id); if (m.length) startMini(M.game, shuffle(m), true); });

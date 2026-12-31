@@ -45,6 +45,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { seen: 0, right: 0, learned: false, learnN: 0, learnRight: 0, testN: 0, testRight: 0, lastLearn: null, lastTest: null });
 		const now = Date.now();
 		p.seen++; if (correct) p.right++;
@@ -70,23 +71,16 @@
 		const kept = words.filter(w => !FILLER.has(w));
 		return (kept.length ? kept : words).join('');
 	}
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) {
-			const cur = [i];
-			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-			prev = cur;
-		}
-		return prev[n];
-	}
 	const answersFor = it => [it.name, ...(it.alts || [])];
+	const whole = s => plain(s).replace(/[^a-z0-9]/g, '');
+	const ALL_FORMS = Typo.lazy(() => ITEMS.flatMap(it => answersFor(it).map(norm)));
 	function checkTyped(it, input) {
 		const g = norm(input);
 		if (!g) return { ok: false };
 		const opts = answersFor(it).map(norm);
-		if (opts.includes(g)) return { ok: true };
-		return { ok: false, close: opts.some(o => o.length > 4 && lev(o, g) <= (o.length > 9 ? 2 : 1)) };
+		const r = Typo.grade(opts, g, ALL_FORMS);
+		// the typo can be in a word that normally doesn't matter ("Rocky Muntains"): compare the whole name too
+		return r.ok || ALL_FORMS().has(g) ? r : [Typo.grade(answersFor(it).map(whole), whole(input)), r].find((x, i) => i || x.ok);
 	}
 
 	// ---------- map ----------
@@ -317,7 +311,7 @@
 		S.answered = false;
 		$('#play-label').textContent = `${TYPE[it.group].label} · ${{ learn: 'Learn', test: 'Test', click: 'Find it' }[mode]}${S.isRedo ? ' · redo' : ''}`;
 		$('#play-progress').textContent = `${S.idx + 1} / ${S.queue.length}`;
-		$('#play-score').textContent = `${S.results.filter(r => r.ok).length} right`;
+		$('#play-score').textContent = `${S.results.filter(r => r.ok === true).length} right`;
 		$('#qbar-fill').style.width = (100 * S.idx / S.queue.length) + '%';
 		$('#play-prompt').innerHTML = promptFor(it, S.answered, mode);
 		$('#learn-ui').hidden = mode !== 'learn'; $('#test-ui').hidden = mode !== 'test'; $('#click-ui').hidden = mode !== 'click';
@@ -346,10 +340,10 @@
 		S.results.push(Object.assign({ id: it.id, ok }, extra || {}));
 		record(it.id, S.mode === 'learn' ? 'learn' : 'test', ok);
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (ok ? 'good' : 'bad');
-		fb.innerHTML = (ok ? `✓ Correct — ${answerLine(it)}` : `✗ It's ${answerLine(it)}`) + (note ? `<span class="note">${note}</span>` : '');
+		fb.className = 'feedback ' + (Typo.fb(ok));
+		fb.innerHTML = (ok === 'near' ? `≈ Almost — it's ${answerLine(it)}` : ok ? `✓ Correct — ${answerLine(it)}` : `✗ It's ${answerLine(it)}`) + (note ? `<span class="note">${note}</span>` : '');
 		$('#play-prompt').innerHTML = promptFor(it, true, S.mode);
-		$('#play-score').textContent = `${S.results.filter(r => r.ok).length} right`;
+		$('#play-score').textContent = `${S.results.filter(r => r.ok === true).length} right`;
 		const nb = $('#next-btn'); nb.hidden = false; nb.innerHTML = S.idx + 1 < S.queue.length ? 'Next &rarr;' : 'See results &rarr;';
 		setTimeout(() => nb.focus({ preventScroll: true }), 0);
 		renderQuestionMap(it, true, S.mode);
@@ -370,9 +364,9 @@
 		if (!giveUp && !val) { inp.focus(); return; }
 		const it = byId[S.queue[S.idx]], r = giveUp ? { ok: false } : checkTyped(it, val);
 		inp.disabled = true; $('#test-submit').disabled = $('#test-giveup').disabled = true;
-		inp.className = r.ok ? 'good' : 'bad';
+		inp.className = Typo.fb(r.ok);
 		const alsoOk = (it.alts || []).length ? ` Also accepted: ${it.alts.map(esc).join(', ')}.` : '';
-		finish(r.ok, (!r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '') + (r.ok ? '' : alsoOk), { yours: giveUp ? '' : val });
+		finish(r.ok, (r.ok === 'near' ? Typo.note(val) : !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '') + (r.ok ? '' : alsoOk), { yours: giveUp ? '' : val });
 	}
 	function answerClick(xy, giveUp) {
 		if (S.answered) return;
@@ -414,16 +408,16 @@
 
 	function showSummary() {
 		show('summary');
-		const right = S.results.filter(r => r.ok).length, n = S.results.length;
-		$('#summary-score').innerHTML = `${right} / ${n}<small>${Math.round(100 * right / Math.max(n, 1))}%</small>`;
+		const right = S.results.filter(r => r.ok === true).length, n = Typo.counted(S.results);
+		$('#summary-score').innerHTML = `${right} / ${n}<small>${Math.round(100 * right / Math.max(n, 1))}%${Typo.tail(S.results)}</small>`;
 		const missed = S.results.filter(r => !r.ok);
 		$('#redo-btn').hidden = !missed.length;
-		$('#summary-list').innerHTML = S.results.map(r => `<li class="${r.ok ? 'right' : 'wrong'}" data-id="${r.id}"><span>${esc(byId[r.id].name)}${r.yours ? `<span class="yours">${esc(r.yours)}</span>` : ''}</span><span class="res">${r.ok ? '✓' : '✗'}</span></li>`).join('');
+		$('#summary-list').innerHTML = S.results.map(r => `<li class="${Typo.cls(r.ok)}" data-id="${r.id}"><span>${esc(byId[r.id].name)}${r.yours ? `<span class="yours">${esc(r.yours)}</span>` : ''}</span><span class="res">${Typo.sym(r.ok)}</span></li>`).join('');
 		$('#summary-list').querySelectorAll('li').forEach(li => li.addEventListener('click', () => {
 			const it = byId[li.dataset.id]; S.lastOk = null; S.clickMark = null; renderQuestionMap(it, true, 'learn');
 		}));
 		S.mapItem = null;
-		currentRender = () => { baseMap(); const { shapes } = drawItems(S.results.map(r => byId[r.id]), 'summary', d => S.results.find(r => r.id === d.id).ok ? '#3ddc84' : '#ff6b6b'); onZoomCb = rescalePeaks; shapes.on('mousemove', (ev, d) => showTip(ev, d.name)).on('mouseleave', hideTip); };
+		currentRender = () => { baseMap(); const { shapes } = drawItems(S.results.map(r => byId[r.id]), 'summary', d => Typo.color(S.results.find(r => r.id === d.id).ok)); onZoomCb = rescalePeaks; shapes.on('mousemove', (ev, d) => showTip(ev, d.name)).on('mouseleave', hideTip); };
 		currentRender();
 		$('#sidebar').scrollTop = 0;
 	}

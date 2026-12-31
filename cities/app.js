@@ -50,6 +50,7 @@
 	const saveProgress = () => localStorage.setItem(PKEY, JSON.stringify(progress));
 	const isLearned = id => !!(progress[id] && progress[id].learned);
 	function record(id, mode, correct) {
+		if (correct === 'near') return;   // a one-letter typo doesn't count either way
 		const p = progress[id] || (progress[id] = { seen: 0, right: 0, testRight: 0, testWrong: 0, learned: false,
 			learnN: 0, learnRight: 0, testN: 0, lastLearn: null, lastTest: null });
 		const now = Date.now();
@@ -77,27 +78,18 @@
 			.replace(/\bsaint\b/g, 'st').replace(/\bste\b/g, 'st').replace(/\bsankt\b/g, 'st')
 			.replace(/[^a-z0-9]/g, '');
 	}
-	function lev(a, b) {
-		const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-		let prev = Array.from({ length: n + 1 }, (_, j) => j);
-		for (let i = 1; i <= m; i++) {
-			const cur = [i];
-			for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-			prev = cur;
-		}
-		return prev[n];
-	}
-	function matchAny(opts, input) {
+	const CITY_FORMS = Typo.lazy(() => CITIES.flatMap(x => [x.name, ...(x.alts || [])].map(norm)));
+	const COUNTRY_FORMS = Typo.lazy(() => ALL.flatMap(c => [c.name, ...(NAME_ALTS[c.id] || [])].map(s => norm(s.replace(/^the\s+/i, '')))));
+	function matchAny(opts, input, all) {
 		const g = norm(input);
 		if (!g) return { ok: false, empty: true };
 		const o = opts.map(norm);
-		if (o.includes(g)) return { ok: true };
-		return { ok: false, close: o.some(x => x.length > 4 && lev(x, g) <= (x.length > 9 ? 2 : 1)) };
+		return Typo.grade(o, g, all);
 	}
 	// "City", "City, Country" and the city's other names all count
 	function checkCity(x, input) {
 		const cleaned = String(input).replace(new RegExp(',?\\s*' + cname(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i'), '');
-		return matchAny([x.name, ...(x.alts || [])], cleaned);
+		return matchAny([x.name, ...(x.alts || [])], cleaned, CITY_FORMS);
 	}
 	const NAME_ALTS = {
 		USA: ['United States of America', 'USA', 'US', 'America'], GBR: ['UK', 'Great Britain', 'Britain', 'England'],
@@ -111,7 +103,7 @@
 		BHS: ['Bahamas'], GMB: ['Gambia'], CHN: ["People's Republic of China", 'PRC']
 	};
 	const checkCountry = (cid, input) => matchAny([byId[cid].name, ...(NAME_ALTS[cid] || [])].map(s => s.replace(/^the\s+/i, '')),
-		String(input).replace(/^\s*the\s+/i, ''));
+		String(input).replace(/^\s*the\s+/i, ''), COUNTRY_FORMS);
 	const segVal = g => { const b = document.querySelector(`.seg[data-group="${g}"] .seg-btn.active`); return b ? b.dataset.val : null; };
 
 	// ---------- settings ----------
@@ -408,7 +400,7 @@
 		G.answered = false;
 		const id = G.queue[G.idx], x = byCity[id];
 		$('#play-progress').textContent = `${G.idx + 1} / ${G.queue.length}`;
-		const right = G.results.filter(r => r.ok).length;
+		const right = G.results.filter(r => r.ok === true).length;
 		$('#play-score').textContent = G.results.length ? `${right} right` : '';
 		$('#qbar-fill').style.width = (100 * G.idx / G.queue.length) + '%';
 		$('#play-prompt').innerHTML = promptFor(x, false);
@@ -451,8 +443,8 @@
 		record(x.id, mode, ok);
 		G.results.push({ id: x.id, ok, given });
 		const fb = $('#play-feedback');
-		fb.className = 'feedback ' + (ok ? 'good' : 'bad');
-		fb.innerHTML = (ok ? '✓ Correct — ' : '✗ It\'s ') + answerLine(x) + (note ? `<span class="note">${note}</span>` : '');
+		fb.className = 'feedback ' + (Typo.fb(ok));
+		fb.innerHTML = (ok === 'near' ? '≈ Almost — it\'s ' : ok ? '✓ Correct — ' : '✗ It\'s ') + answerLine(x) + (note ? `<span class="note">${note}</span>` : '');
 		$('#play-prompt').innerHTML = promptFor(x, true);
 		const nb = $('#next-btn'); nb.hidden = false;
 		nb.innerHTML = G.idx + 1 >= G.queue.length ? 'Finish &rarr;' : 'Next &rarr;';
@@ -471,14 +463,14 @@
 	function answerTyped(giveUp) {
 		if (G.answered) return;
 		const x = byCity[G.queue[G.idx]], inp = $('#test-input'), val = inp.value;
-		const r = giveUp ? { ok: false } : S.question === 'country' ? [...homesOf(x)].map(cid => checkCountry(cid, val)).reduce((a, b) => a.ok ? a : b.ok ? b : { ok: false, empty: a.empty && b.empty, close: a.close || b.close }) : checkCity(x, val);
+		const r = giveUp ? { ok: false } : S.question === 'country' ? [...homesOf(x)].map(cid => checkCountry(cid, val)).reduce((a, b) => a.ok === true ? a : b.ok === true ? b : a.ok ? a : b.ok ? b : { ok: false, empty: a.empty && b.empty, close: a.close || b.close }) : checkCity(x, val);
 		if (r.empty) return;
-		inp.className = r.ok ? 'good' : 'bad'; inp.disabled = true;
+		inp.className = Typo.fb(r.ok); inp.disabled = true;
 		$('#test-submit').disabled = true; $('#test-giveup').disabled = true;
-		let note = '';
+		let note = r.ok === 'near' ? Typo.note(val) : '';
 		if (!r.ok && r.close) note = `So close — check the spelling (you typed “${esc(val)}”).`;
 		else if (!r.ok && !giveUp) note = `You typed “${esc(val)}”.`;
-		else if (r.ok && S.question !== 'country' && (x.alts || []).length) note = `Also accepted: ${x.alts.map(esc).join(', ')}`;
+		else if (r.ok === true && S.question !== 'country' && (x.alts || []).length) note = `Also accepted: ${x.alts.map(esc).join(', ')}`;
 		finish(x, r.ok, giveUp ? '' : val, note, 'test');
 		renderCity(x, { question: S.question, revealed: true });
 	}
@@ -515,14 +507,14 @@
 	});
 	function showSummary() {
 		show('summary');
-		const right = G.results.filter(r => r.ok).length, n = G.results.length;
-		$('#summary-score').textContent = `${right} / ${n}`;
-		$('#summary-title').textContent = right === n ? 'Perfect round!' : 'Round complete';
+		const right = G.results.filter(r => r.ok === true).length, n = Typo.counted(G.results);
+		$('#summary-score').innerHTML = `${right} / ${n}` + (Typo.tail(G.results) ? `<small>${Typo.tail(G.results).slice(3)}</small>` : '');
+		$('#summary-title').textContent = right && right === n ? 'Perfect round!' : 'Round complete';
 		$('#redo-btn').hidden = right === n;
 		$('#summary-list').innerHTML = G.results.map(r => {
 			const x = byCity[r.id];
-			return `<li class="${r.ok ? 'right' : 'wrong'}"><span>${esc(x.name)} <span class="muted">· ${esc(cname(x))}</span>
-				${!r.ok && r.given ? `<span class="yours">You: ${esc(r.given)}</span>` : ''}</span><span class="res">${r.ok ? '✓' : '✗'}</span></li>`;
+			return `<li class="${Typo.cls(r.ok)}"><span>${esc(x.name)} <span class="muted">· ${esc(cname(x))}</span>
+				${r.ok !== true && r.given ? `<span class="yours">You: ${esc(r.given)}</span>` : ''}</span><span class="res">${Typo.sym(r.ok)}</span></li>`;
 		}).join('');
 		currentRender = renderSummaryMap; renderSummaryMap();
 	}
@@ -533,7 +525,7 @@
 		const path = startMap(proj);
 		mapG.append('g').selectAll('path').data(ALL).join('path').attr('class', 'country').attr('d', c => path(c.feature)).attr('fill', 'var(--land)');
 		const ok = Object.fromEntries(G.results.map(r => [r.id, r.ok]));
-		dots(mapG.append('g').selectAll('circle').data(xs).join('circle').attr('class', x => 'city-dot ' + (ok[x.id] ? 'good' : 'bad'))
+		dots(mapG.append('g').selectAll('circle').data(xs).join('circle').attr('class', x => 'city-dot ' + Typo.fb(ok[x.id]))
 			.attr('cx', x => proj(x.ll)[0]).attr('cy', x => proj(x.ll)[1])
 			.on('mousemove', (ev, x) => showTip(ev, `${x.name}, ${cname(x)}`)).on('mouseleave', hideTip), 4.5);
 		setupZoom(0.5, 60);
@@ -723,7 +715,7 @@
 		const pair = M.pairs[M.idx], big = pair[0].pop > pair[1].pop ? 0 : 1, ok = i === big;
 		if (ok) M.right++;
 		$('#mini-options').querySelectorAll('.mc-option').forEach((b, j) => { b.disabled = true; if (j === big) b.classList.add('correct'); else if (j === i) b.classList.add('wrong'); });
-		const fb = $('#mini-feedback'); fb.className = 'feedback ' + (ok ? 'good' : 'bad');
+		const fb = $('#mini-feedback'); fb.className = 'feedback ' + (Typo.fb(ok));
 		fb.innerHTML = (ok ? '✓ Right — ' : '✗ No — ') + pair.map(x => `<span class="answer">${esc(x.name)}</span> about ${fmtPop(x.pop)}`).join(', ')
 			+ '<span class="note">Natural Earth estimates; many are whole metro areas.</span>';
 		$('#mini-next').hidden = false; $('#mini-next').innerHTML = M.idx + 1 >= M.pairs.length ? 'Finish &rarr;' : 'Next &rarr;';
