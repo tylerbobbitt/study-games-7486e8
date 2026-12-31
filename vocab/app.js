@@ -2,7 +2,8 @@
    library.v1   { books: { id: {title, author, added, words: [key]} }, words: { key: {w, on, defs: [[pos, text, source, example]], picks, own, ownPos, ownEx, note, from, seen, look} } }
                 picks = the meanings used in the games (positions in defs, or 'own' for your own wording); ex = 1 once example sentences were looked for; ipa = how it's said ('' = none found); look = 'ok' | 'none' (no definition found) | 'retry' (offline)
    progress.v1  { key: { ln, lr, tn, tr, learned, h, lw } }   learn / review counts, learned = finished in a Learn session, h = recent answers '1'/'0'
-   settings.v1  { game, count, set: [keys of the current ten], daily: { date, words, tests: [[right, asked]], learned } } */
+   settings.v1  { game, count, set: [keys of the current ten], dailyCount: 5-20,
+                daily: { date, words: [twenty; the first dailyCount are in play], tests: [[right, asked]], learned: false or [keys] } } */
 (function () {
 	'use strict';
 	const $ = s => document.querySelector(s);
@@ -14,7 +15,7 @@
 	const read = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(P + k)) || {}); } catch (e) { return d; } };
 	const lib = read('library.v1', { books: {}, words: {} });
 	const prog = read('progress.v1', {});
-	const set = read('settings.v1', { game: 'mixed', count: 20, set: [], daily: null });
+	const set = read('settings.v1', { game: 'mixed', count: 20, set: [], daily: null, dailyCount: 5 });
 	// `pick` (the main meaning) is saved beside `picks` so that a device still running the first version can use the words too
 	const mainPick = x => { const i = (x.picks || []).find(i => i !== 'own'); return i == null ? 0 : i; };
 	const saveLib = () => { Object.values(lib.words).forEach(x => { x.pick = mainPick(x); }); localStorage.setItem(P + 'library.v1', JSON.stringify(lib)); };
@@ -215,7 +216,7 @@
 		delete prog[a];
 		Object.values(lib.books).forEach(bk => { bk.words = [...new Set(bk.words.map(k => k === a ? b : k))]; });
 		set.set = set.set.map(k => k === a ? b : k);
-		if (set.daily) set.daily.words = [...new Set(set.daily.words.map(k => k === a ? b : k))];
+		if (set.daily) ['words', 'learned'].forEach(f => { if (Array.isArray(set.daily[f])) set.daily[f] = [...new Set(set.daily[f].map(k => k === a ? b : k))]; });
 	}
 	// Example sentences for the meanings in play that have none yet: the dictionary first, then Wiktionary
 	const STOP = new Set('a an the of to or and in on by for with from as is be being been that which who whom whose this these those it its at not no something someone somebody one person thing things state act quality having used especially any other into than more very often etc'.split(' '));
@@ -555,7 +556,7 @@
 	function finish() {
 		const s = X; X = null;
 		if (!s.results.length) return show(homeOf(s));   // everything was skipped
-		if (s.daily && set.daily && s.mode !== 'practice') { if (s.mode === 'test') set.daily.tests.push([s.right, s.results.length]); else set.daily.learned = true; saveSet(); }
+		if (s.daily && set.daily && s.mode !== 'practice') { if (s.mode === 'test') set.daily.tests.push([s.right, s.results.length]); else if (set.daily.learned !== true) set.daily.learned = [...new Set([...(set.daily.learned || []), ...s.set.filter(k => s.results.some(r => r.k === k))])]; saveSet(); }
 		if (s.mode === 'learn') { s.set.filter(k => s.results.some(r => r.k === k)).forEach(k => { (prog[k] || (prog[k] = {})).learned = true; }); saveProg(); }
 		const keys = [...new Set(s.results.map(r => r.k))], missed = [...s.missed].filter(k => W(k));
 		const row = k => `<li class="${s.missed.has(k) ? 'wrong' : 'right'}"><span>${esc(W(k).w)}<span class="yours">${senses(k).map(m => `${label(m.pos)} ${esc(m.d)}`).join('<br>')}</span></span><span class="res">${s.missed.has(k) ? '✗' : '✓'}</span></li>`;
@@ -586,8 +587,10 @@
 		ul.replaceWith(wrap.querySelector('ul'));
 	});
 
-	// ---------- Daily: twenty words that stay the same all day ----------
-	const DAILY_SIZE = 20;
+	// ---------- Daily: 5 to 20 words that stay the same all day ----------
+	// Twenty are lined up each day and the slider says how many of them are in play, so raising it only adds words
+	const DAILY_SIZE = 20, DAILY_MIN = 5;
+	const dailyCount = () => Math.min(DAILY_SIZE, Math.max(DAILY_MIN, Math.round(set.dailyCount) || DAILY_MIN));
 	const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 	// the day picks the words, with nothing from your scores: the same date and list give the same words on every device
 	const dayRank = (day, k) => { let h = 2166136261; for (const c of day + '|' + k) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); return (h ^ h >>> 16) >>> 0; };
@@ -598,19 +601,33 @@
 		// a new day, or a word was switched off since: fill up to twenty
 		if (ks.length < DAILY_SIZE) ks = ks.concat([...ok].filter(k => !ks.includes(k)).sort((a, b) => dayRank(day, a) - dayRank(day, b)).slice(0, DAILY_SIZE - ks.length));
 		if (d !== set.daily || ks.join() !== d.words.join()) { d.words = ks; set.daily = d; if (ks.length) saveSet(); }
-		return ks;
+		return ks.slice(0, dailyCount());
 	}
 	function renderDaily() {
 		const ks = dailySet(), v = $('#view-daily');
 		if (!ks.length) { v.innerHTML = empty(); return; }
-		const d = set.daily, t = d.tests, best = t.length ? t.reduce((a, b) => b[0] / b[1] > a[0] / a[1] ? b : a) : null;
-		v.innerHTML = `<div class="panel"><h2>Today's ${plural(ks.length, 'word')}</h2>
+		const d = set.daily, t = d.tests, best = t.length ? t.reduce((a, b) => b[0] / b[1] > a[0] / a[1] ? b : a) : null, most = d.words.length;
+		v.innerHTML = `<div class="panel"><h2 id="daily-title"></h2>
 			<p class="hint">Learn them, then test yourself on the same words as often as you like. A new set is drawn from all your words tomorrow, whatever your scores.</p>
-			<div class="row"><button class="btn-primary" data-daily="learn" style="flex:1;min-height:44px">Learn${d.learned ? ' ✓' : ''}</button><button class="btn-primary" data-daily="test" style="flex:1;min-height:44px">Test</button></div>
+			${most > DAILY_MIN ? `<label class="sub-label" for="daily-count">Words today</label>
+			<div class="daily-size"><span>${DAILY_MIN}</span><input type="range" id="daily-count" min="${DAILY_MIN}" max="${most}" step="1" value="${ks.length}"><span>${most}</span></div>` : ''}
+			<div class="row"><button class="btn-primary" data-daily="learn" style="flex:1;min-height:44px"></button><button class="btn-primary" data-daily="test" style="flex:1;min-height:44px">Test</button></div>
 			<p class="msg">${t.length ? `Tests today: ${t.length} · last ${t[t.length - 1].join(' / ')} · best ${best.join(' / ')}` : 'No tests yet today.'}</p>
 			<div class="sub-label">Test type</div><div class="seg" data-seg="game">${GAMES.map(([g, l]) => `<button class="seg-btn${g === set.game ? ' active' : ''}" data-val="${g}">${l}</button>`).join('')}</div>
-			${wordList(ks)}</div>`;
+			<div id="daily-words"></div></div>`;
+		fillDaily(ks);
 	}
+	// the parts that follow the slider; the slider itself stays put, so a drag isn't cut off
+	function fillDaily(ks) {
+		const l = set.daily.learned, done = l === true || (l && ks.every(k => l.includes(k)));
+		$('#daily-title').textContent = `Today's ${plural(ks.length, 'word')}`;
+		$('#view-daily [data-daily=learn]').textContent = 'Learn' + (done ? ' ✓' : '');
+		$('#daily-words').innerHTML = wordList(ks);
+	}
+	$('#view-daily').addEventListener('input', e => {
+		if (e.target.id !== 'daily-count') return;
+		set.dailyCount = +e.target.value; saveSet(); fillDaily(dailySet());
+	});
 	$('#view-daily').addEventListener('click', e => {
 		const b = e.target.closest('[data-daily]'), g = e.target.closest('.seg-btn');
 		if (b) (b.dataset.daily === 'learn' ? startDailyLearn : startDailyTest)();

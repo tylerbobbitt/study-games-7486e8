@@ -124,3 +124,7 @@ section[hidden] { display: none; }
 .peeked .ex { margin-top: 0; }
 #skip { margin-top: 0.6rem; } #skip[hidden] { display: none; }
 @media (max-width: 480px) { .main-tabs .tab { padding-left: 0.35rem; padding-right: 0.35rem; } }
+
+/* how many words today */
+.daily-size { display: flex; align-items: center; gap: 0.7rem; margin: 0.2rem 0 0.9rem; font-variant-numeric: tabular-nums; }
+.daily-size input { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
