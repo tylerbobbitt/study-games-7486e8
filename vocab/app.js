@@ -258,7 +258,7 @@
 				saveLib(); saveProg(); saveSet();
 				open.add(id);
 				const off = [...keys].filter(k => !W(k).on).length, many = [...keys].filter(k => W(k).on && W(k).defs.length > 1).length;
-				done.push(`${title}: ${plural(keys.size, 'word')} found${fresh < keys.size ? ` (${fresh} new)` : ''}${off ? `, ${off} switched off` : ''}. Left out ${plural(s.passages, 'longer passage')} and ${plural(s.notes, 'note')}.${many ? ` ${plural(many, 'word')} ${many === 1 ? 'has' : 'have'} more than one meaning: tap ${many === 1 ? 'it' : 'them'} below to pick the ones you want.` : ''}`);
+				done.push(`${title}: ${plural(keys.size, 'word')} found${fresh < keys.size ? ` (${fresh} new)` : ''}${off ? `, ${off} switched off` : ''}. Left out ${plural(s.passages, 'longer passage')} and ${plural(s.notes, 'note')}.${many ? ' Each word is ready to play with its main meaning. To add another meaning, tap the word (optional).' : ''}`);
 			}
 		} catch (e) { fail += "Something went wrong reading that file: " + e.message; }
 		busy = false;
@@ -476,10 +476,10 @@
 		return `<div class="word-row${x.on ? '' : ' off'}"><input type="checkbox" data-on="${esc(k)}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.w)}">
 			<button class="word-main" data-edit="${esc(key)}"><b>${esc(x.w)}</b> ${p.learned ? '<span class="badge">learned</span>' : ''}
 				<span class="d ${d ? '' : 'need'}">${d ? senses(k).map(m => `${label(m.pos)} ${esc(m.d)}`).join('<br>') : x.look === 'retry' ? 'Not looked up yet (no connection)' : 'No definition found: tap to write one'}</span>
-				<span class="m">${c('Learn', p.lr, p.ln)} · ${c('Review', p.tr, p.tn)}${total > 1 ? ` · ${senses(k).length} of ${total} meanings used, tap to choose` : ''}</span></button></div>
+				<span class="m">${c('Learn', p.lr, p.ln)} · ${c('Review', p.tr, p.tn)}${total > 1 ? (total > senses(k).length ? ` · ${total - senses(k).length} more meaning${total - senses(k).length === 1 ? '' : 's'} if you want` : '') : ''}</span></button></div>
 			${editing === key ? `<div class="edit">${x.seen.length ? `<div class="muted">Highlighted as ${x.seen.map(s => `“${esc(s)}”`).join(', ')}${x.from ? ' · ' + esc(x.from) : ''}</div>` : x.from ? `<div class="muted">${esc(x.from)}</div>` : ''}
 				${x.note ? `<div class="muted">Your note: ${esc(x.note)} <button class="btn-link" data-usenote="${esc(k)}">use as the definition</button></div>` : ''}
-				${total ? '<div class="muted">Tick every meaning you want to be asked about:</div>' : ''}
+				${total > 1 ? '<div class="muted">The main meaning is already picked. Tick others to add them:</div>' : ''}
 				${[...x.defs.keys(), ...(x.own ? ['own'] : [])].map(i => { const m = sense(k, i); return `<label><input type="checkbox" data-pick="${i}" data-k="${esc(k)}" ${x.picks.includes(i) ? 'checked' : ''}><span>${label(m.pos)} ${esc(m.d)}${i === 'own' ? ' <span class="muted">(yours)</span>' : x.defs[i][2] ? ' <span class="muted">(Wiktionary)</span>' : ''}${m.ex ? `<span class="ex">${quote(x.w, m.ex)}</span>` : ''}</span></label>`; }).join('')}
 				<textarea data-own="${esc(k)}" placeholder="Or write your own definition">${esc(x.own)}</textarea>
 				${x.own ? `<div class="row">Yours is a <select data-ownpos="${esc(k)}">${[['', 'other'], ...POS_ORDER.map(p => [p, POS[p]])].map(([v, t]) => `<option value="${v}" ${(x.ownPos || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -552,7 +552,7 @@
 	const F = { q: '', list: null, sel: null, picks: [], own: false, msg: '', busy: false, turn: 0 };
 	const customBook = () => lib.books[CUSTOM] || (lib.books[CUSTOM] = { title: 'Custom', author: '', added: 0, words: [] });
 	const typeSelect = (attr, cur) => `<select ${attr} aria-label="Type of word">${[...POS_ORDER.map(p => [p, POS[p]]), ['', 'other']].map(([v, t]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-	const finder = () => `<div class="find"><p class="hint">Look up a word, tick the meanings you want, and add it.</p>
+	const finder = () => `<div class="find"><p class="hint">Look up a word and add it. Its main meaning is already ticked; tick more if you want them.</p>
 		<form class="add" data-find><input type="search" id="find" value="${esc(F.q)}" placeholder="Search for a word" aria-label="Search for a word" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn-primary">Search</button></form>
 		<div id="found">${foundHTML()}</div></div>`;
 	function foundHTML() {
