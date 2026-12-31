@@ -293,7 +293,7 @@
 		speechSynthesis.cancel(); speechSynthesis.speak(u);
 	}
 	const ipa = k => W(k).ipa && single(W(k).w) ? `<span class="ipa">${esc(W(k).ipa)}</span>` : '';
-	const hear = k => canSay && single(W(k).w) ? `<button type="button" class="hear" data-say="${esc(W(k).w)}" aria-label="Hear ${esc(W(k).w)}" title="Hear it">🔊</button>` : '';
+	const hear = k => canSay && single(W(k).w) ? `<button type="button" class="hear" data-say="${esc(W(k).w)}" aria-label="Hear ${esc(W(k).w)}" title="Hear it">🗣️</button>` : '';
 	document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) say1(b.dataset.say); });
 	const lookMore = () => { findSentences(); findSounds(); };
 
