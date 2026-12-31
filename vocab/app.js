@@ -259,6 +259,54 @@
 		}));
 		return (found.find(f => f[0]) || found[0] || [0, ''])[1];
 	}
+	// the dictionary's phonetic symbols as a spelling anyone can read: /kəˈpɹɪʃəs/ -> kuh-PRISH-us (capitals = stressed)
+	const respell = (() => {
+		const V2 = { 'eɪ': 'ay', 'aɪ': 'igh', 'aʊ': 'ow', 'ɔɪ': 'oy', 'oʊ': 'oh', 'əʊ': 'oh', 'eə': 'air', 'ɛə': 'air', 'ɪə': 'eer', 'ʊə': 'oor', 'ju': 0 };
+		// [with nothing after it, with a consonant after it]
+		const V1 = { i: ['ee', 'ee'], 'ɪ': ['ih', 'i'], 'ɨ': ['ih', 'i'], 'ᵻ': ['ih', 'i'], y: ['oo', 'oo'], e: ['eh', 'e'], 'ɛ': ['eh', 'e'], 'æ': ['a', 'a'], a: ['ah', 'a'], 'ɑ': ['ah', 'ah'], 'ɒ': ['ah', 'o'], 'ɔ': ['aw', 'aw'], o: ['oh', 'oh'], 'ʊ': ['uu', 'uu'], 'ɵ': ['uu', 'uu'], u: ['oo', 'oo'], 'ʉ': ['oo', 'oo'], 'ʌ': ['uh', 'u'], 'ɐ': ['uh', 'u'], 'ə': ['uh', 'u'], 'ɚ': ['ur', 'ur'], 'ɝ': ['ur', 'ur'], 'ɜ': ['ur', 'ur'] };
+		const C2 = { 'tʃ': 'ch', 'dʒ': 'j' }, C1 = { 'ɹ': 'r', r: 'r', 'ɾ': 't', 'θ': 'th', 'ð': 'th', 'ʃ': 'sh', 'ʒ': 'zh', 'ŋ': 'ng', j: 'y', 'ɡ': 'g', g: 'g', x: 'kh', 'ɫ': 'l', 'ʍ': 'wh', 'ʧ': 'ch', 'ʤ': 'j' };
+		'bdfhklmnpstvwz'.split('').forEach(c => { C1[c] = c; });
+		const WITH_R = { i: 'eer', 'ɪ': 'eer', e: 'air', 'ɛ': 'air', 'æ': 'air', 'ɑ': 'ar', a: 'ar', 'ɒ': 'or', 'ɔ': 'or', o: 'or', 'oʊ': 'or', 'ʊ': 'oor', u: 'oor', 'ə': 'ur', 'ʌ': 'ur', 'ɚ': 'ur', 'ɝ': 'ur', 'ɜ': 'ur', 'aɪ': 'ire', 'eɪ': 'air', 'aʊ': 'our' };
+		const SHORT = new Set(['ɪ', 'ɛ', 'e', 'æ', 'ʌ', 'ʊ', 'ɑ', 'ɒ', 'a']);
+		const starts = cs => { const c = cs.map(x => x.o).join(' '); return cs.length < 2 ? c !== 'ng' : /^(s [ptk]( [lry])?|s k w|s [lwmnf]|[pbkgf] [lr]|(t|d|th|sh) r|(t|d|k|g|th) w|[pbkgfvmnh] y|[td] y)$/.test(c); };
+		return text => {
+			let s = text.normalize('NFD').replace(/^[/[]|[/\]]$/g, '').replace(/[()͜͡ːˑʰʔ‿|]/g, '').replace(/\u0329/g, '=').replace(/[\u0300-\u036f\u02d0-\u02ff]/g, '').replace(/ɜɹ|ɝɹ/g, 'ɝ').trim();
+			if (/[,~]/.test(s)) s = s.split(/[,~]/)[0].trim();
+			const syl = []; let cur = null, on = [], stress = false, edge = false;
+			// consonants met since the last vowel go to the end of that syllable or the start of the next
+			const place = fixed => {
+				if (cur && !fixed) { let n = 0; while (n < on.length && !starts(on.slice(n))) n++; cur.end.push(...on.splice(0, n)); }
+				else if (cur && fixed != null) { cur.end.push(...on.splice(0, fixed)); }
+			};
+			for (let i = 0; i < s.length;) {
+				const two = s.slice(i, i + 2), one = s[i];
+				if ('ˈˌ. -'.includes(one)) { if (cur && !edge) { cur.end.push(...on); on = []; } edge = true; if (one === 'ˈ') stress = true; if (one !== '.') { if (cur) cur.hard = true; } i++; continue; }
+				const vowel = V2[two] ? two : V1[one] ? one : null;
+				if (vowel || s[i + 1] === '=') {
+					let v = vowel, extra = [];
+					if (!v) { v = 'ə'; extra = [{ o: C1[one] }]; if (!C1[one]) return ''; }
+					if (!edge) place(0);
+					cur = { on, v, end: extra, stress }; on = []; syl.push(cur); stress = false; edge = false;
+					i += vowel ? vowel.length : 2; continue;
+				}
+				const c = C2[two] || C1[one]; if (!c) return '';
+				on.push({ o: c }); i += C2[two] ? 2 : 1;
+			}
+			if (!cur) return '';
+			cur.end.push(...on);
+			// a stressed short vowel takes the next consonant: ZEL-us, not ZEH-lus
+			syl.forEach((a, i) => { const b = syl[i + 1]; if (b && a.stress && !a.hard && !a.end.length && SHORT.has(a.v) && b.on.length && !(b.on.length > 1 && b.on[0].o !== 's' && b.on[1].o !== 'w')) a.end.push(b.on.shift()); });
+			const parts = syl.map(a => {
+				let end = a.end.map(x => x.o), v;
+				if (end[0] === 'r' && WITH_R[a.v]) { v = WITH_R[a.v]; end = end.slice(1); }
+				else v = V2[a.v] || V1[a.v][end.length ? 1 : 0];
+				if (v === 'igh' && !a.on.length) v = 'eye';
+				const t = a.on.map(x => x.o).join('') + v + end.join('');
+				return a.stress && syl.length > 1 ? t.toUpperCase() : t;
+			});
+			return parts.join('-');
+		};
+	})();
 	let sounding = false;
 	async function findSounds() {
 		if (sounding) return; sounding = true;
@@ -292,7 +340,7 @@
 		u.lang = 'en-US'; u.rate = 0.85; const v = vs.find(x => /samantha/i.test(x.name)) || vs.find(x => x.default) || vs[0]; if (v) u.voice = v;
 		speechSynthesis.cancel(); speechSynthesis.speak(u);
 	}
-	const ipa = k => W(k).ipa && single(W(k).w) ? `<span class="ipa">${esc(W(k).ipa)}</span>` : '';
+	const ipa = k => { const t = W(k).ipa && single(W(k).w) ? respell(W(k).ipa) : ''; return t ? `<span class="ipa">${esc(t)}</span>` : ''; };
 	const hear = k => canSay && single(W(k).w) ? `<button type="button" class="hear" data-say="${esc(W(k).w)}" aria-label="Hear ${esc(W(k).w)}" title="Hear it">🗣️</button>` : '';
 	document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) say1(b.dataset.say); });
 	const lookMore = () => { findSentences(); findSounds(); };
@@ -519,7 +567,7 @@
 
 	// a list of words; tapping one shows how it's used
 	const peek = new Set();
-	const wordList = ks => `<p class="hint" style="margin:0.9rem 0 0">Tap a word to see it in a sentence.</p><ul class="set-list">${ks.map(k => {
+	const wordList = ks => `<p class="hint" style="margin:0.9rem 0 0">Tap a word to see it in a sentence. CAPITALS mark the part you stress.</p><ul class="set-list">${ks.map(k => {
 		const on = peek.has(k), ss = senses(k), ex = ss.filter(m => m.ex);
 		return `<li><div class="peek-row"><button type="button" class="peek" data-peek="${esc(k)}" aria-expanded="${on}"><b>${esc(W(k).w)}</b> ${ipa(k)} ${stat(k).learned ? '<span class="tick">✓</span>' : ''} <span class="muted">${ss.map(m => `${label(m.pos)} ${esc(m.d)}`).join(' · ')}</span></button>${hear(k)}</div>
 			${on ? `<div class="peeked">${ex.length ? ex.map(m => `<span class="ex">${quote(W(k).w, m.ex)}</span>`).join('') : '<span class="muted">No example sentence for this one yet.</span>'}${W(k).note ? `<div class="muted">Your note: ${esc(W(k).note)}</div>` : ''}</div>` : ''}</li>`;
@@ -839,5 +887,5 @@
 	page.addEventListener('drop', e => { page.classList.remove('drop'); if (X) return; e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 	show(Object.keys(lib.words).length ? 'daily' : 'words');
 	if (unread().length) retryLookups(); else lookMore();
-	window.__vocab = { dailySet, dayRank, ipaOf, findSounds, defOf, findSentences, senses, sense, wantsEx, lib, prog, set, options, active, lookup, parseHTML, parseCSV, sift, importFiles, askLimit, leaks, mask, get X() { return X; } };
+	window.__vocab = { respell, dailySet, dayRank, ipaOf, findSounds, defOf, findSentences, senses, sense, wantsEx, lib, prog, set, options, active, lookup, parseHTML, parseCSV, sift, importFiles, askLimit, leaks, mask, get X() { return X; } };
 })();
