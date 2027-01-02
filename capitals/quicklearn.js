@@ -64,6 +64,11 @@ window.Typo = (() => {
    A toggle marked mainFollow turns on a follow-up in the ordinary reviews too (A.followUps gets deep = true/false).
    An app can learn new items in whole batches (A.newBatch: id → { key, label }), e.g. Oscars: one ceremony at a time, and
    can offer extra items behind checkboxes, one at a time (A.extra.choices); levels are kept while a box is off.
+   An app can have a Daily page (A.daily): today's set is what Learn new would teach next (1x, 2x or 3x of it) plus whatever
+   was already learned today, then multiple choice and typed tests of what was learned today (or in the last few days) and a
+   half new, half older typed test. It uses the same levels, and its own display toggles.
+     dlearn – Learn new, for what's left of today's set
+     dmc / dtest – every item of the chosen days 1x, 2x or 3x; dmix – half from those days, half from everything older
    Ending a session without saving rolls back everything it changed. */
 window.QuickLearn = function (A) {
 	'use strict';
@@ -90,17 +95,24 @@ window.QuickLearn = function (A) {
 	// optional display toggles for review sessions (Review only, Type review), e.g. Oscars: show photos / the film
 	const TOGGLES = A.reviewToggles || [];
 	st.settings.toggles = Object.assign(Object.fromEntries(TOGGLES.map(t => [t.key, t.def])), st.settings.toggles || {});
+	// the Daily page's own settings
+	const DAILY = A.daily || null, MIX_COUNTS = [10, 20, 30, 50], DAYS_MAX = 7;
+	const dset = st.settings.daily = Object.assign({ learnX: 1, testX: 1, mixCount: 20, days: 1 }, st.settings.daily || {});
+	dset.toggles = Object.assign(Object.fromEntries(TOGGLES.map(t => [t.key, t.def])), dset.toggles || {});
+	let page = 'ql';   // or 'daily'
+	const tog = () => (page === 'daily' ? st.settings.daily.toggles : st.settings.toggles);
+	const isDaily = type => /^d(learn|mc|test|mix)$/.test(type);
 	// which: 'main' (display toggles), 'deep' (follow-up toggles for the deep section) or 'all'
 	const togglesHTML = (cls, which) => { const list = TOGGLES.filter(t => which === 'all' || !!t.deep === (which === 'deep'));
 		return list.length ? `<div class="ql-toggles ${cls}">${list.map(t =>
 		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : t.mainFollow ? 'data-main-follow' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
 	const DEEP = A.deep || null;
-	const followsOn = () => !!(A.followUps && X && (X.deep || (isReviewType(X.type) && TOGGLES.some(t => t.mainFollow && st.settings.toggles[t.key]))));
+	const followsOn = () => !!(A.followUps && X && (X.deep || (isReviewType(X.type) && TOGGLES.some(t => t.mainFollow && tog()[t.key]))));
 	const followsFor = id => A.followUps(id, X.deep);
-	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix' || type === 'hard';
+	const isReviewType = type => type === 'review' || type === 'typereview' || type === 'smart' || type === 'smartmix' || type === 'hard' || type === 'dmc' || type === 'dtest' || type === 'dmix';
 	const HARD = A.hardReview !== false;   // Hard type review card (on unless an app turns it off)
 	const isSmart = type => type === 'smart' || type === 'smartmix' || type === 'hard';
-	const setView = on => { if (A.setView) A.setView(on ? Object.assign({}, st.settings.toggles) : null); };
+	const setView = on => { if (A.setView) A.setView(on ? Object.assign({}, tog()) : null); };
 	st.settings.path.opts = Object.assign({}, A.defaultPath.opts, st.settings.path.opts || {});
 	const save = () => localStorage.setItem(A.storageKey, JSON.stringify(st));
 	const today = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 864e5); };
@@ -116,6 +128,29 @@ window.QuickLearn = function (A) {
 	function nextNew() {
 		const list = upNext(1e6), b = list.length ? batchOf(list[0]) : null;
 		return b ? list.filter(id => batchOf(id).key === b.key) : list.slice(0, st.settings.newPerDay);
+	}
+	// ---------- today's set ----------
+	const introOn = days => started().filter(id => (st.items[id].intro || 0) > today() - days);
+	function dailyPlan() {
+		const learned = introOn(1), list = upNext(1e6), n = st.settings.daily.learnX;
+		const b = list.length || learned.length ? batchOf(list[0] || learned[0]) : null;
+		if (!b) return { learned, todo: list.slice(0, Math.max(0, n * st.settings.newPerDay - learned.length)), batches: null };
+		const keys = [...new Set(learned.map(id => batchOf(id).key))], batches = [], todo = [];
+		list.forEach(id => {
+			const x = batchOf(id);
+			if (!keys.includes(x.key)) { if (keys.length >= n) return; keys.push(x.key); }
+			if (!batches.includes(x.label)) batches.push(x.label);
+			todo.push(id);
+		});
+		return { learned, todo, batches };
+	}
+	// half from the chosen days, half from everything learned before them. Older ones follow the usual repeat limit; the new ones may come
+	// up a few times each to make up their half
+	function mixParts() {
+		const T = introOn(st.settings.daily.days), O = reviewable(0).filter(id => !T.includes(id)), want = st.settings.daily.mixCount;
+		const cap = askLimit(want, T.length + O.length), capT = Math.max(cap, 4);
+		const nO = Math.min(Math.floor(want / 2), cap * O.length), nT = Math.min(want - nO, O.length ? capT * T.length : want);
+		return { T, O, nT: T.length ? nT : 0, nO };
 	}
 	const nextReviewN = nNew => Math.max(st.settings.newPerDay, nNew) * REVIEW_PER_NEW;
 	const reviewStyle = id => (st.settings.typing && levelOf(id) >= TYPE_FROM ? 'type' : 'mc');
@@ -219,6 +254,45 @@ window.QuickLearn = function (A) {
 
 	// ---------- markup ----------
 	A.root.innerHTML = `
+	${DAILY ? `<div class="ql-daily" hidden>
+		<section class="panel">
+			<h2>Daily</h2>
+			<div class="ql-modes">
+				<div class="ql-mode">
+					<div class="ql-mode-head"><b>Today's set</b><span class="ql-mode-tag new qd-tag"></span></div>
+					<div class="sub-label">How much to learn today</div>
+					<div class="seg qd-learnx">${[1, 2, 3].map(n => `<button class="seg-btn" data-val="${n}">${n}x<span class="seg-note"></span></button>`).join('')}</div>
+					<p class="ql-mode-desc qd-learn-desc"></p>
+					<ul class="qd-set"></ul>
+					<button class="btn-primary qd-go" data-type="dlearn"></button>
+				</div>
+				<div class="ql-mode">
+					<div class="ql-mode-head"><b>Practice today's set</b><span class="ql-mode-tag review qd-window"></span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg qd-testx">${[1, 2, 3].map(n => `<button class="seg-btn" data-val="${n}">${n}x<span class="seg-note"></span></button>`).join('')}</div>
+					<p class="ql-mode-desc qd-test-desc"></p>
+					<div class="qd-two">
+						<button class="btn-primary qd-go" data-type="dmc">Learn<span class="seg-note">multiple choice</span></button>
+						<button class="btn-primary qd-go" data-type="dtest">Test<span class="seg-note">typed</span></button>
+					</div>
+				</div>
+				<div class="ql-mode">
+					<div class="ql-mode-head"><b>Mixed test</b><span class="ql-mode-tag type">typed · half new, half older</span></div>
+					<div class="sub-label">Questions</div>
+					<div class="seg qd-mixcount">${MIX_COUNTS.map(n => `<button class="seg-btn" data-val="${n}">${n}</button>`).join('')}</div>
+					<p class="ql-mode-desc qd-mix-desc"></p>
+					<button class="btn-primary qd-go" data-type="dmix">Start mixed test &rarr;</button>
+				</div>
+				${TOGGLES.some(t => !t.deep) ? `<div class="ql-mode ql-toggle-card"><div class="sub-label" style="margin-top:0">For everything on this tab</div>${togglesHTML('ql-toggles-daily', 'main')}</div>` : ''}
+				<div class="ql-mode">
+					<label class="ql-level-pick" style="margin-top:0"><span class="qd-days-label"></span>
+						<input type="range" class="qd-days" min="1" max="${DAYS_MAX}" step="1" />
+						<span class="ql-level-ticks">${d3.range(1, DAYS_MAX + 1).map(n => `<i>${n}</i>`).join('')}</span></label>
+					<p class="ql-mode-desc" style="margin-bottom:0">How many days of learning the practice and mixed tests cover.</p>
+				</div>
+			</div>
+		</section>
+	</div>` : ''}
 	<div class="ql-home">
 		<section class="panel">
 			<h2>Quick Learn</h2>
@@ -351,6 +425,47 @@ window.QuickLearn = function (A) {
 		<button class="btn-link ql-done-discard" style="margin-top:0.5rem">Don't save this session</button>
 	</section>`;
 
+	// shows one of: 'ql' (home), 'daily', 'session', 'done'
+	function screen(which) {
+		$('.ql-home').hidden = which !== 'ql'; $('.ql-session').hidden = which !== 'session'; $('.ql-done').hidden = which !== 'done';
+		if (DAILY) $('.ql-daily').hidden = which !== 'daily';
+	}
+
+	// games start from buttons far down the page: bring the question (or the results) to the top
+	function toTop(sel) { const box = A.root.closest('#sidebar'); if (box) box.scrollTop += $(sel).getBoundingClientRect().top - box.getBoundingClientRect().top - 8; }
+
+	// ---------- daily ----------
+	const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+	function renderDaily() {
+		const D = st.settings.daily, p = dailyPlan(), nAll = p.learned.length + p.todo.length;
+		const seg = (cls, cur, note) => $(cls).querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', +b.dataset.val === cur); const s = b.querySelector('.seg-note'); if (s && note) s.textContent = note(+b.dataset.val); });
+		seg('.qd-learnx', D.learnX, n => (p.batches ? plural(n, DAILY.batch) : plural(n * st.settings.newPerDay, DAILY.noun)));
+		$('.qd-tag').textContent = `${p.learned.length} of ${nAll} learned`;
+		$('.qd-learn-desc').innerHTML = p.todo.length ? `${p.learned.length ? 'Still to learn' : 'Next up'}: ${p.batches ? `<b>${esc(p.batches.join(', '))}</b> (${plural(p.todo.length, DAILY.noun)})` : `<b>${plural(p.todo.length, DAILY.noun)}</b>`}. Same order as Quick Learn: see the answers, then multiple choice.`
+			: nAll ? (upNext(1).length && D.learnX < 3 ? 'Today\'s set is learned. Want more? Pick a bigger size above and it adds to it.' : 'Today\'s set is learned.') : 'Everything on this path is started. Pick another path in Quick Learn\'s settings.';
+		$('.qd-set').innerHTML = p.learned.map(id => `<li class="done"><span>✓ ${esc(A.title(id))}</span><span class="res">${esc(A.answerText(id))}</span></li>`).join('') + p.todo.map(id => `<li><span>${esc(A.title(id))}</span></li>`).join('');
+		const go = type => A.root.querySelector(`.qd-go[data-type=${type}]`);
+		go('dlearn').innerHTML = p.todo.length ? `Learn ${p.learned.length ? 'the other ' : ''}${p.todo.length} &rarr;` : 'Learned ✓'; go('dlearn').disabled = !p.todo.length;
+		const win = introOn(D.days), when = D.days === 1 ? 'today' : D.days === 2 ? 'today and yesterday' : `in the last ${D.days} days`;
+		$('.qd-window').textContent = D.days === 1 ? 'today' : D.days === 2 ? 'today + yesterday' : `last ${D.days} days`;
+		seg('.qd-testx', D.testX, n => (win.length ? plural(n * win.length, 'question') : ''));
+		const none = `Nothing learned ${when} yet. ${D.days === 1 ? 'Learn today\'s set first, or include more days below.' : 'Learn today\'s set first.'}`;
+		$('.qd-test-desc').textContent = win.length ? `All ${win.length} you learned ${when}, ${D.testX === 1 ? 'once' : D.testX === 2 ? 'twice' : 'three times'} each.` : none;
+		go('dmc').disabled = go('dtest').disabled = !win.length;
+		seg('.qd-mixcount', D.mixCount);
+		const m = mixParts();
+		$('.qd-mix-desc').textContent = !win.length ? none : m.O.length ? `${m.nT} from what you learned ${when} and ${m.nO} picked at random from the ${m.O.length} you learned before that.` : `${m.nT} from what you learned ${when}. Nothing older to mix in yet.`;
+		go('dmix').disabled = !win.length;
+		$('.qd-days').value = D.days;
+		$('.qd-days-label').innerHTML = `Days to include: <b>${D.days === 1 ? 'just today' : D.days === 2 ? when : `the last ${D.days} days`}</b>`;
+		A.renderHome(levelOf, new Set(p.todo), { LEVEL_COLORS, UP_NEXT_COLOR, MAX });
+	}
+	if (DAILY) {
+		[['.qd-learnx', 'learnX'], ['.qd-testx', 'testX'], ['.qd-mixcount', 'mixCount']].forEach(([cls, key]) => $(cls).addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; st.settings.daily[key] = +b.dataset.val; save(); renderDaily(); }));
+		$('.qd-days').addEventListener('input', e => { st.settings.daily.days = +e.target.value; save(); renderDaily(); });
+		A.root.querySelectorAll('.qd-go').forEach(b => b.addEventListener('click', () => startSession(b.dataset.type)));
+	}
+
 	// ---------- home ----------
 	function counts() {
 		const next = nextNew(), nNew = next.length, nStarted = started().length;
@@ -362,8 +477,9 @@ window.QuickLearn = function (A) {
 	}
 	function renderHome() {
 		setView(false); syncToggles();
-		$('.ql-home').hidden = false; $('.ql-session').hidden = true; $('.ql-done').hidden = true;
+		screen(page);
 		A.setTabsVisible(true);
+		if (page === 'daily') return renderDaily();
 		const c = counts(), t = today(), d = st.days[t] || {};
 		$('.ql-today').innerHTML = `
 			<div class="ql-stat-row">
@@ -526,18 +642,20 @@ window.QuickLearn = function (A) {
 	});
 
 	// ---------- session ----------
-	const PHASES = { practice: ['practice'], new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'], hard: ['review'] };
+	const PHASES = { practice: ['practice'], new: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], mixed: ['study', 'mixed', 'fix'], review: ['review', 'fix'], typereview: ['review', 'fix'], smart: ['review'], smartmix: ['review'], hard: ['review'],
+		dlearn: ['place', 'study', 'mc', 'fix', 'offer', 'recall'], dmc: ['review'], dtest: ['review'], dmix: ['review'] };
 	const PHASE_LABEL = { place: 'Quick check', review: 'Review', study: 'New · see the answers', mc: 'New · multiple choice', fix: 'Try again',
 		offer: 'New · typing?', recall: 'New · type them', mixed: 'Learn + review', practice: 'Mistakes practice' };
-	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review', hard: 'Hard type review', practice: 'Mistakes practice' };
+	const TYPE_LABEL = { new: 'Learn new', mixed: 'Learn + review', review: 'Review only', typereview: 'Type review', smart: 'Smart type review', smartmix: 'Smart review', hard: 'Hard type review', practice: 'Mistakes practice',
+		dlearn: 'Today\'s set', dmc: 'Daily learn', dtest: 'Daily test', dmix: 'Mixed test' };
 	let X = null;         // current session
 	let snapshot = null;  // state before the session, for "exit without saving"
 
 	function syncToggles() {
-		A.root.querySelectorAll('[data-toggle]').forEach(cb => { cb.checked = !!st.settings.toggles[cb.dataset.toggle]; });
-		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && (X.practice || isReviewType(X.type)));
+		A.root.querySelectorAll('[data-toggle]').forEach(cb => { cb.checked = !!tog()[cb.dataset.toggle]; });
+		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && (X.practice || isReviewType(X.type) || isDaily(X.type)));
 		A.root.querySelectorAll('.ql-toggles-session [data-deep-toggle]').forEach(l => { l.hidden = !(X && X.deep); });
-		A.root.querySelectorAll('.ql-toggles-session [data-main-follow]').forEach(l => { l.hidden = !X || X.deep || X.practice; });
+		A.root.querySelectorAll('.ql-toggles-session [data-main-follow]').forEach(l => { l.hidden = !X || X.deep || X.practice || X.type === 'dlearn'; });
 	}
 	// follow-up keys still to come for the current item (their answers stay hidden on the stage)
 	function hideNow() {
@@ -554,10 +672,11 @@ window.QuickLearn = function (A) {
 	}
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-toggle]'); if (!cb) return;
-		st.settings.toggles[cb.dataset.toggle] = cb.checked;
-		if (cb.checked) (TOGGLES.find(t => t.key === cb.dataset.toggle).excludes || []).forEach(k => { st.settings.toggles[k] = false; });   // e.g. showing the film and guessing it
+		const tg = tog();
+		tg[cb.dataset.toggle] = cb.checked;
+		if (cb.checked) (TOGGLES.find(t => t.key === cb.dataset.toggle).excludes || []).forEach(k => { tg[k] = false; });   // e.g. showing the film and guessing it
 		save(); syncToggles();
-		if (X && (X.practice || isReviewType(X.type))) {
+		if (X && (X.practice || isReviewType(X.type) || isDaily(X.type))) {
 			setView(true);
 			// redraw the current card with the new setting, keeping whatever was already answered
 			// a bonus question that was just switched off is skipped
@@ -578,24 +697,27 @@ window.QuickLearn = function (A) {
 			firstTry: {}, done: 0, total: list.length
 		};
 		A.setTabsVisible(false);
-		$('.ql-home').hidden = true; $('.ql-done').hidden = true; $('.ql-session').hidden = false; $('.ql-exit-box').hidden = true;
+		screen('session'); toTop('.ql-session'); $('.ql-exit-box').hidden = true;
 		syncToggles();
 		nextPhase();
 	}
 	function startSession(type, deep) {
-		setView(isReviewType(type));
+		setView(isReviewType(type) || isDaily(type));
 		snapshot = { st: JSON.stringify(st), progress: A.getProgress() };
 		const t = today();
 		let reviews = [], fresh = [];
-		if (type === 'new' || type === 'mixed') fresh = nextNew();
+		if (type === 'new' || type === 'mixed') fresh = nextNew(); else if (type === 'dlearn') fresh = dailyPlan().todo;
+		let fixed = null;   // Daily's games: the whole list of questions is set from the start
+		if (type === 'dmc' || type === 'dtest') { const w = introOn(st.settings.daily.days); fixed = Round.spread(Array(st.settings.daily.testX).fill(w).flat()); }
+		if (type === 'dmix') { const m = mixParts(); fixed = Round.spread(Round.fill(m.T, m.nT).concat(Round.fill(m.O, m.nO))); }
 		if (type === 'mixed') reviews = pickReviews(nextReviewN(fresh.length));
 		// review sessions draw one question at a time from this pool; an item can repeat, see askLimit
 		deep = !!(deep && DEEP);
-		const pool = deep ? deepPool() : type === 'hard' ? hardPool().ids : type === 'review' ? reviewable(st.settings.reviewLevel) : isReviewType(type) ? reviewable(0) : [];
-		const nDraw = deep ? st.settings.deepCount : type === 'review' ? reviewCount(pool.length) : type === 'typereview' ? (st.settings.typeCount || pool.length)
+		const pool = fixed ? [...new Set(fixed)] : deep ? deepPool() : type === 'hard' ? hardPool().ids : type === 'review' ? reviewable(st.settings.reviewLevel) : isReviewType(type) ? reviewable(0) : [];
+		const nDraw = fixed ? 0 : deep ? st.settings.deepCount : type === 'review' ? reviewCount(pool.length) : type === 'typereview' ? (st.settings.typeCount || pool.length)
 			: type === 'smart' ? st.settings.smartCount : type === 'hard' ? st.settings.hardCount : type === 'smartmix' ? st.settings.smartMixCount : 0;
 		X = {
-			type, deep, phase: null, queue: [], cur: null, answered: false, wantTyping: false,
+			type, deep, fixed, phase: null, queue: [], cur: null, answered: false, wantTyping: false,
 			reviews: shuffle(reviews), dueAtStart: new Set(reviews.concat(pool).filter(id => st.items[id].due <= t)),
 			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {}, skipped: new Set(),
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
@@ -604,12 +726,12 @@ window.QuickLearn = function (A) {
 			firstTry: {}, done: 0, total: 0
 		};
 		const typeNew = st.settings.typing ? 1 : 0;
-		X.total = type === 'new' ? X.placement.length + X.newIds.length * 2
+		X.total = fixed ? fixed.length : type === 'new' || type === 'dlearn' ? X.placement.length + X.newIds.length * 2
 			: type === 'mixed' ? X.newIds.length * (2 + typeNew) + X.placement.length + X.reviews.length
 			: nDraw;
 		logDay('sessions');
 		A.setTabsVisible(false);
-		$('.ql-home').hidden = true; $('.ql-done').hidden = true; $('.ql-session').hidden = false; $('.ql-exit-box').hidden = true;
+		screen('session'); toTop('.ql-session'); $('.ql-exit-box').hidden = true;
 		syncToggles();
 		nextPhase();
 	}
@@ -630,6 +752,7 @@ window.QuickLearn = function (A) {
 	function buildQueue(ph) {
 		if (ph === 'practice') return shuffle(X.list).map(m => ({ id: m.id, kind: 'practice', style: m.style }));
 		if (ph === 'place') return shuffle(X.placement.map(placeItem));
+		if (ph === 'review' && X.fixed) return X.fixed.map(id => ({ id, kind: 'review', style: X.type === 'dmc' ? 'mc' : 'type' }));
 		if (ph === 'review') return X.drawLeft > 0 ? [drawNext()] : [];
 		if (ph === 'study') return X.newIds.map(id => ({ id, kind: 'study' }));
 		if (ph === 'mc') return shuffle(X.newIds).map(id => ({ id, kind: 'mc', style: 'mc' }));
@@ -684,7 +807,7 @@ window.QuickLearn = function (A) {
 			if (!step) return nextStep();
 			X.cur.step = step;
 		}
-		$('.ql-phase').textContent = (X.deep ? DEEP.short + ' · ' : '') + (isSmart(X.type) ? TYPE_LABEL[X.type] : PHASE_LABEL[X.phase]);
+		$('.ql-phase').textContent = (X.deep ? DEEP.short + ' · ' : '') + (isSmart(X.type) || X.fixed ? TYPE_LABEL[X.type] : PHASE_LABEL[X.phase]);
 		$('.ql-count').textContent = kind === 'offer' ? '' : `${X.queue.filter(x => x.kind !== 'follow').length + (kind === 'follow' ? 0 : 1) + (X.phase === 'review' ? X.drawLeft : 0)} left${isSmart(X.type) || X.phase === 'review' ? '' : ' in this step'}`;
 		$('.ql-steps').textContent = TYPE_LABEL[X.type];
 		$('.ql-bar').style.width = Math.min(100, 100 * X.done / Math.max(1, X.total)) + '%';
@@ -795,6 +918,7 @@ window.QuickLearn = function (A) {
 			} else {
 				it.box = 1; it.due = t + 1; X.dueAtStart.delete(id); X.stats.missed.add(id);
 				if (isSmart(X.type)) add('Back to level 1 — it\'s now more likely to come up again.');
+				else if (X.fixed) add('Back to level 1.');
 				else {
 					if (!X.fix.some(f => f.id === id)) { X.fix.push({ id, style: X.cur.style }); X.total++; }
 					add('Back to level 1 — you\'ll try it again before the end.');
@@ -895,7 +1019,7 @@ window.QuickLearn = function (A) {
 	function skipCur() {
 		if (!X || X.answered || !X.cur) return;
 		const { id, kind } = X.cur;
-		if (kind === 'review') { X.asked[id]--; X.recent.pop(); X.drawn--; X.drawLeft++; X.skipped.add(id); }
+		if (kind === 'review' && !X.fixed) { X.asked[id]--; X.recent.pop(); X.drawn--; X.drawLeft++; X.skipped.add(id); }
 		else {
 			X.total--;
 			if (kind === 'mc') {   // a new one you skip stays new, and isn't asked for typing either
@@ -918,7 +1042,7 @@ window.QuickLearn = function (A) {
 	// ---------- ending ----------
 	let lastType = 'new', lastDeep = false;
 	function discard() {
-		if (snapshot) { const tg = st.settings.toggles; st = JSON.parse(snapshot.st); st.settings.toggles = tg; save(); A.setProgress(snapshot.progress); }
+		if (snapshot) { const tg = st.settings.toggles, dt = st.settings.daily.toggles; st = JSON.parse(snapshot.st); st.settings.toggles = tg; st.settings.daily.toggles = dt; save(); A.setProgress(snapshot.progress); }
 		snapshot = null; X = null; renderHome();
 	}
 	$('.ql-exit').addEventListener('click', () => { $('.ql-exit-box').hidden = false; });
@@ -932,7 +1056,7 @@ window.QuickLearn = function (A) {
 	let lastMistakes = [];
 	function finish() {
 		const s = X.stats;
-		$('.ql-session').hidden = true; $('.ql-done').hidden = false;
+		screen('done'); toTop('.ql-done');
 		// missed ones (in a review, or still missed first try in a practice) can be practised again without counting
 		const canPractice = X.practice || isReviewType(X.type);
 		lastMistakes = canPractice ? [...s.missed].filter(id => s.missStyle[id]).map(id => ({ id, style: s.missStyle[id] })) : [];
@@ -971,13 +1095,14 @@ window.QuickLearn = function (A) {
 		$('.ql-done-list').innerHTML = html;
 		const again = $('.ql-done-again');
 		const c = counts();
-		again.textContent = `Another ${lastDeep ? DEEP.short.toLowerCase() + ' ' : ''}${TYPE_LABEL[lastType].toLowerCase()} session`;
-		again.hidden = lastDeep ? !deepPool().length : lastType === 'new' ? !c.nNew : lastType === 'mixed' ? !c.nStarted : lastType === 'review' ? !reviewable(st.settings.reviewLevel).length : !reviewable(0).length;
+		if (isDaily(lastType)) { again.textContent = lastType === 'dlearn' ? 'Test these (typed)' : `${TYPE_LABEL[lastType]} again`; again.hidden = !introOn(st.settings.daily.days).length; }
+		else again.textContent = `Another ${lastDeep ? DEEP.short.toLowerCase() + ' ' : ''}${TYPE_LABEL[lastType].toLowerCase()} session`;
+		if (!isDaily(lastType)) again.hidden = lastDeep ? !deepPool().length : lastType === 'new' ? !c.nNew : lastType === 'mixed' ? !c.nStarted : lastType === 'review' ? !reviewable(st.settings.reviewLevel).length : !reviewable(0).length;
 		X = null;
 		A.renderHome(levelOf, new Set(nextNew()), { LEVEL_COLORS, UP_NEXT_COLOR, MAX });
 		A.setTabsVisible(false);
 	}
-	$('.ql-done-again').addEventListener('click', () => startSession(lastType, lastDeep));
+	$('.ql-done-again').addEventListener('click', () => startSession(lastType === 'dlearn' ? 'dtest' : lastType, lastDeep));
 	$('.ql-done-mistakes').addEventListener('click', () => { if (lastMistakes.length) startPractice(lastMistakes); });
 	$('.ql-done-home').addEventListener('click', () => { snapshot = null; renderHome(); });
 	$('.ql-go-new').addEventListener('click', () => startSession('new'));
@@ -990,8 +1115,9 @@ window.QuickLearn = function (A) {
 	A.root.querySelectorAll('.ql-go-deep').forEach(b => b.addEventListener('click', () => startSession(b.dataset.type, true)));
 
 	return {
-		open() {
-			if (X) { $('.ql-home').hidden = true; $('.ql-session').hidden = false; A.setTabsVisible(false); redrawCur(); }
+		open(which) {
+			if (!X && $('.ql-done').hidden) page = which === 'daily' && DAILY ? 'daily' : 'ql';
+			if (X) { screen('session'); A.setTabsVisible(false); redrawCur(); }
 			else if (!$('.ql-done').hidden) { A.setTabsVisible(false); A.renderHome(levelOf, new Set(nextNew()), { LEVEL_COLORS, UP_NEXT_COLOR, MAX }); }
 			else renderHome();
 		},

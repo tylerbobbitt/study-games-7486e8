@@ -111,7 +111,7 @@
 
 	// ---------- state ----------
 	const S = {
-		screen: 'setup', from: 2000, to: MAX_Y, years: new Set(), untouched: true, cats: new Set(CATS), incl: new Set(), excl: new Set(), count: 'all', pool: 'all', order: 'shuffle',
+		screen: 'setup', from: 2000, to: MAX_Y, years: new Set(), untouched: true, cats: new Set(CATS), incl: new Set(), excl: new Set(), count: 10, pool: 'all', order: 'shuffle',
 		mode: 'learn', difficulty: 'easy', nameFilm: false, hintActors: false, hintRoles: false,
 		fullSet: [], queue: [], idx: 0, results: [], answered: false, isRedo: false, roundLabel: '', mcStep: 0, mcPick: null,
 		statMetric: 'learn', statSel: null
@@ -260,7 +260,7 @@
 
 	function renderResultsGrid() {
 		currentRender = renderResultsGrid;
-		const res = {}; S.results.forEach(r => { res[r.id] = r.correct; });
+		const res = {}; Round.merge(S.results).forEach(r => { res[r.id] = r.correct; });
 		const inSet = new Set(S.fullSet);
 		drawGrid({
 			fill: q => q.id in res ? (Typo.color(res[q.id])) : (inSet.has(q.id) ? '#3ddc84' : 'var(--cell)'),
@@ -331,7 +331,7 @@
 		EXTRA.forEach(c => { if (add.includes(c)) S.cats.add(c); else S.cats.delete(c); });
 		renderCatChecks(); updateSetup(); updateProgress();
 	}
-	bindSeg('count', v => { S.count = v; updateSetup(); });
+	bindSeg('count', v => { S.count = +v; updateSetup(); });
 	bindSeg('pool', v => { S.pool = v; renderSetupGrid(); updateSetup(); });
 	bindSeg('order', v => { S.order = v; });
 	// Learn starts with photos, Test without; whatever you pick for each one sticks while the app is open
@@ -352,11 +352,9 @@
 		if (!S.years.size && !S.incl.size) return { ids: [], msg: 'Pick at least one year.' };
 		if (!S.cats.size && !S.incl.size) return { ids: [], msg: 'Pick at least one category.' };
 		if (!pool.length) return { ids: [], msg: S.pool === 'learned' ? 'Nothing learned in these years yet — get some right in Test mode first.' : S.pool === 'unlearned' ? 'You have learned everything in these years!' : 'No awards in these years.' };
-		let ids = pool.map(q => q.id);
-		const n = S.count === 'all' ? ids.length : Math.min(+S.count, ids.length);
-		ids = shuffle(ids).slice(0, n);
+		const n = pool.length === 1 ? 1 : S.count, ids = Round.fill(pool.map(q => q.id), n);   // fewer picked than questions: they come round again
 		const tw = [S.incl.size ? `+${S.incl.size} added` : '', S.excl.size ? `−${S.excl.size} removed` : ''].filter(Boolean).join(', ');
-		return { ids, label: `${yr || 'Picked awards'} · ${n}`, msg: `${n} of ${pool.length} awards${yr ? ` from ${yr}` : ''}${tw ? ` (${tw} by clicking)` : ''}.` };
+		return { ids, label: `${yr || 'Picked awards'} · ${n}`, msg: `${n} question${n === 1 ? '' : 's'} from ${pool.length} award${pool.length === 1 ? '' : 's'}${yr ? ` from ${yr}` : ''}${tw ? ` (${tw} by clicking)` : ''}, ${Round.limitText(n, pool.length)}.` };
 	}
 	$('#clear-clicks').addEventListener('click', () => { S.incl.clear(); S.excl.clear(); renderSetupGrid(); updateSetup(); });
 	function updateSetup() {
@@ -384,8 +382,8 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql');
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 		$('#grid').style.display = screen === 'play' ? 'none' : 'block';
 		$('#stage').hidden = screen !== 'play';
@@ -400,7 +398,7 @@
 		S.fullSet = r.ids; S.roundLabel = r.label;
 		startRound(r.ids, false);
 	});
-	const orderIds = ids => S.order === 'chrono' ? ids.slice().sort((a, b) => byId[a].cer - byId[b].cer || CATS.indexOf(byId[a].cat) - CATS.indexOf(byId[b].cat)) : shuffle(ids);
+	const orderIds = ids => S.order === 'chrono' ? Round.passes(ids, p => p.slice().sort((a, b) => byId[a].cer - byId[b].cer || CATS.indexOf(byId[a].cat) - CATS.indexOf(byId[b].cat))) : Round.spread(ids);
 
 	function startRound(ids, isRedo) {
 		S.queue = orderIds(ids); S.idx = 0; S.results = []; S.isRedo = isRedo;
@@ -596,9 +594,9 @@
 
 	// ---------- summary ----------
 	function showSummary() {
-		const right = S.results.filter(r => r.correct === true), wrong = S.results.filter(r => !r.correct);
+		const all = Round.merge(S.results), right = all.filter(r => r.correct === true), wrong = all.filter(r => !r.correct), nRight = S.results.filter(r => r.correct === true).length;
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${Typo.counted(S.results)}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
+		$('#summary-score').innerHTML = `${nRight} / ${Typo.counted(S.results)}<small>${wrong.length ? `${wrong.length} to go` : (!nRight ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
@@ -607,20 +605,20 @@
 			const q = byId[r.id];
 			const li = document.createElement('li'); li.className = Typo.cls(r.correct);
 			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
-			li.innerHTML = `<span>${esc(qTitle(q))}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(winnerText(q))}</span>`;
+			li.innerHTML = `<span>${esc(qTitle(q))}${Round.times(r)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(winnerText(q))}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		const byTime = (a, b) => byId[a.id].cer - byId[b.id].cer;
 		if (wrong.length) { list.appendChild(section('Missed')); wrong.sort(byTime).forEach(r => list.appendChild(row(r))); }
-		const near = S.results.filter(r => r.correct === 'near');
+		const near = all.filter(r => r.correct === 'near');
 		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.sort(byTime).forEach(r => list.appendChild(row(r))); }
 		if (right.length) { list.appendChild(section('Got right')); right.sort(byTime).forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
 		show('summary');
 		renderResultsGrid();
 	}
-	$('#redo-btn').addEventListener('click', () => { const m = S.results.filter(r => !r.correct).map(r => r.id); if (m.length) startRound(m, true); });
+	$('#redo-btn').addEventListener('click', () => { const m = Round.merge(S.results).filter(r => !r.correct).map(r => r.id); if (m.length) startRound(m, true); });
 	$('#replay-btn').addEventListener('click', () => startRound(S.fullSet, false));
 	$('#exit-btn').addEventListener('click', exitToSetup);
 	function exitToSetup() { show('setup'); updateProgress(); updateSetup(); renderSetupGrid(); }
@@ -679,7 +677,7 @@
 	}
 	function openStats() { show('stats'); renderStatsList(); renderStatsGrid(); $('#sidebar').scrollTop = 0; }
 	bindSeg('stat-metric', v => { S.statMetric = v; renderStatsGrid(); });
-	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'stats' ? openStats() : t.dataset.view === 'ql' ? openQL() : exitToSetup()));
+	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'stats' ? openStats() : t.dataset.view === 'ql' || t.dataset.view === 'daily' ? openQL(t.dataset.view) : exitToSetup()));
 
 	// ---------- quick learn ----------
 	const showGrid = () => { $('#grid').style.display = 'block'; $('#stage').hidden = true; $('#grid-help').hidden = false; };
@@ -695,6 +693,7 @@
 		}
 	} catch (e) { /* no saved state yet */ }
 	const QL = window.QuickLearn({
+		daily: { noun: 'award', batch: 'year' },
 		root: $('#step-ql'),
 		storageKey: 'oscarsTrainer.quicklearn.v1',
 		get allIds() { return Q.map(q => q.id); },
@@ -774,12 +773,13 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Uses your Easy/Hard and photo-hint settings from the Play tab. Learning asks for the winner only; in reviews you can tick “Also guess the film”.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 	$('#open-stats').addEventListener('click', openStats);
 
 	// ---------- init ----------
 	show('setup');
 	setRange(S.from, S.to); S.untouched = true; updateSetup();
 	updateProgress();
+	openQL('daily');
 	window.__oscars = { S, Q, byId, checkPerson, checkFilm, checkRole, roleForms, nameForms, filmForms, PHOTOS };
 })();

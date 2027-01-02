@@ -422,8 +422,9 @@
 	const newSession = o => Object.assign({ n: 0, right: 0, results: [], missed: new Set(), missedSenses: [], asked: {}, turn: {}, skipped: new Set(), last: null, cur: null, answered: false }, o);
 	function startReview() {
 		const pool = active(); if (!pool.length) return;
-		const n = set.count, dirs = set.game === 'mixed' ? shuffle(Array.from({ length: n }, (_, i) => i % 2 ? 'word' : 'def')) : Array(n).fill(set.game);
-		X = newSession({ mode: 'review', pool, total: n, limit: askLimit(n, pool.length), dirs });
+		// "Both": every word drawn is asked both ways, the second a few questions after the first
+		const both = set.game === 'mixed', draws = both ? Math.ceil(set.count / 2) : set.count;
+		X = newSession({ mode: 'review', pool, both, later: [], draws, total: both ? draws * 2 : draws, limit: askLimit(draws, pool.length) });
 		show('play'); next();
 	}
 	// same rules as the other games: at most ~10% of the questions each, words you miss a little more likely,
@@ -432,6 +433,7 @@
 		let ids = X.pool.filter(k => (X.asked[k] || 0) < X.limit && !X.skipped.has(k));
 		if (!ids.length) return null;   // the rest were skipped
 		if (ids.length > 1) ids = ids.filter(k => k !== X.last);
+		const free = ids.filter(k => !X.later.some(c => c.k === k)); if (free.length) ids = free;   // not one still waiting for its second way
 		const ws = ids.map(k => (0.6 + 1.2 * missRate(k)) * Math.pow(X.missed.has(k) ? 0.8 : 0.5, X.asked[k] || 0));
 		let r = Math.random() * ws.reduce((a, b) => a + b, 0);
 		for (let i = 0; i < ids.length; i++) { r -= ws[i]; if (r <= 0) return ids[i]; }
@@ -460,27 +462,37 @@
 	}
 	const startLearn = () => learnSession(currentSet());
 	const startDailyLearn = () => learnSession(dailySet(), true);
-	// today's words, each asked once; same words however many times you take it
+	const other = dir => (dir === 'def' ? 'word' : 'def');
+	// today's words, each asked once, or once each way for "Both"; same words however many times you take it
 	function startDailyTest() {
 		const ks = shuffle(dailySet()); if (!ks.length) return;
-		X = newSession({ mode: 'test', daily: true, queue: [], total: ks.length });
+		X = newSession({ mode: 'test', daily: true, queue: [], total: ks.length * (set.game === 'mixed' ? 2 : 1) });
 		X.queue = ks.map((k, i) => ({ k, id: nextSense(k), dir: set.game === 'mixed' ? (i % 2 ? 'word' : 'def') : set.game }));
+		if (set.game === 'mixed') {   // the second time round, the other way; never starting with the word that was just asked
+			const again = shuffle(X.queue.slice(0, -1)).map(c => ({ ...c, dir: other(c.dir) })), last = X.queue[ks.length - 1];
+			again.splice(rnd(Math.min(1, again.length), again.length), 0, { ...last, dir: other(last.dir) });
+			X.queue.push(...again);
+		}
 		show('play'); next();
 	}
 	// Skip: the question goes away as if it was never asked (a review draws another word instead)
 	function skip() {
 		if (!X || X.answered) return;
 		const { k } = X.cur;
-		if (X.mode === 'review') { X.asked[k]--; X.skipped.add(k); } else X.total--;
+		if (X.mode === 'review' && !X.cur.second) { X.asked[k]--; X.skipped.add(k); X.draws++; X.later = X.later.filter(c => c.k !== k || c.id !== X.cur.id); } else X.total--;
 		next();
 	}
 	function next() {
 		X.answered = false;
 		if (X.mode === 'review') {
-			if (X.n >= X.total) return finish();
-			const k = draw(); if (!k) return finish();
-			X.asked[k] = (X.asked[k] || 0) + 1; X.last = k;
-			X.cur = { k, dir: X.dirs[X.n], id: nextSense(k) };
+			// a second way that's due goes first, as long as another one is waiting behind it (so the last word isn't asked twice in a row)
+			const due = X.later[0] && X.later[0].at <= X.n && X.later.length > 1, k = !due && X.draws > 0 ? draw() : null;
+			if (k) {
+				X.draws--; X.asked[k] = (X.asked[k] || 0) + 1; X.last = k;
+				X.cur = { k, dir: X.both ? (Math.random() < 0.5 ? 'def' : 'word') : set.game, id: nextSense(k) };
+				if (X.both) X.later.push({ k, id: X.cur.id, dir: other(X.cur.dir), second: true, at: X.n + rnd(3, 6) });
+			} else if (X.later.length) { X.cur = X.later.shift(); X.last = X.cur.k; }
+			else return finish();
 		} else { if (!X.queue.length) return finish(); X.cur = X.queue.shift(); }
 		renderPlay();
 	}
@@ -614,6 +626,7 @@
 			<div class="row"><button class="btn-primary" data-daily="learn" style="flex:1;min-height:44px"></button><button class="btn-primary" data-daily="test" style="flex:1;min-height:44px">Test</button></div>
 			<p class="msg">${t.length ? `Tests today: ${t.length} · last ${t[t.length - 1].join(' / ')} · best ${best.join(' / ')}` : 'No tests yet today.'}</p>
 			<div class="sub-label">Test type</div><div class="seg" data-seg="game">${GAMES.map(([g, l]) => `<button class="seg-btn${g === set.game ? ' active' : ''}" data-val="${g}">${l}</button>`).join('')}</div>
+			${set.game === 'mixed' ? '<p class="hint" style="margin:0.5rem 0 0">Both: every word is asked both ways, so the test has twice as many questions as words.</p>' : ''}
 			<div id="daily-words"></div></div>`;
 		fillDaily(ks);
 	}
@@ -666,11 +679,11 @@
 	// ---------- Review ----------
 	const GAMES = [['def', 'Word → meaning'], ['word', 'Meaning → word'], ['mixed', 'Both']];
 	function renderReview() {
-		const n = active().length, k = askLimit(set.count, n);
+		const n = active().length, both = set.game === 'mixed', draws = both ? Math.ceil(set.count / 2) : set.count, k = askLimit(draws, n);
 		const seg = (name, list, cur) => `<div class="seg" data-seg="${name}">${list.map(([v, t]) => `<button class="seg-btn${String(v) === String(cur) ? ' active' : ''}" data-val="${v}">${t}</button>`).join('')}</div>`;
 		$('#view-review').innerHTML = !n ? empty() : `<div class="panel"><h2>Review</h2><div class="sub-label">Game</div>${seg('game', GAMES, set.game)}
 			<div class="sub-label">Questions</div>${seg('count', [5, 10, 20, 30, 50].map(c => [c, c]), set.count)}
-			<p class="hint" style="margin:0.9rem 0 0">Drawn from the ${plural(n, 'word')} you have switched on, ${k === 1 ? 'no repeats' : `each at most ${k === 2 ? 'twice' : k + ' times'}`}. Words you miss come up a bit more.</p>
+			<p class="hint" style="margin:0.9rem 0 0">${both ? `${k === 1 ? plural(draws, 'word') : draws + ' picks'}, each asked both ways (${draws * 2} questions), drawn` : 'Drawn'} from the ${plural(n, 'word')} you have switched on${k === 1 ? (both ? '' : ', no repeats') : `, each ${both ? 'drawn ' : ''}at most ${k === 2 ? 'twice' : k + ' times'}`}. Words you miss come up a bit more.</p>
 			<button class="btn-primary start" id="go-review">Start &rarr;</button></div>`;
 		if (n) $('#go-review').addEventListener('click', startReview);
 	}

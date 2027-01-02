@@ -13,10 +13,10 @@
 	<link rel="apple-touch-icon" href="../icons/icon-180.png">
 	<script src="web.js?v=3793f870"></script>
 	<link href='style.css?v=8e5e1e9b' rel='stylesheet' />
-	<link href='quicklearn.css?v=2ed6d0a8' rel='stylesheet' />
+	<link href='quicklearn.css?v=f87e5fd6' rel='stylesheet' />
 	<script src='d3.min.js?v=6d64bd2f'></script>
 	<script src='data.js?v=c150323d'></script>
-	<script src='more.js?v=b097a3eb'></script>
+	<script src='more.js?v=6e70fc27'></script>
 	<script src='sync.js?v=6b806551' data-prefix='capitalsTrainer.'></script>
 	<script src='transfer.js?v=c5e8a089' data-prefix='capitalsTrainer.'></script>
 	<link href="web.css?v=d6bb9a0f" rel="stylesheet" />
@@ -35,8 +35,9 @@
 				<h1>World Capitals Trainer</h1>
 				<p class="subtitle">Pick what to study, then learn or test yourself on capitals.</p>
 				<div class="tabs main-tabs" id="main-tabs">
-					<button class="tab active" data-view="setup">Play</button>
+					<button class="tab active" data-view="daily">Daily</button>
 					<button class="tab" data-view="ql">Quick Learn</button>
+					<button class="tab" data-view="setup">Play</button>
 					<button class="tab" data-view="mini">Mini games</button>
 					<button class="tab" data-view="stats">My Progress</button>
 				</div>
@@ -82,7 +83,7 @@
 					</div>
 
 					<div class="sel-panel" id="sel-random" hidden>
-						<div class="sub-label">How many</div>
+						<div class="sub-label">How many countries</div>
 						<div class="seg" data-group="random-count">
 							<button class="seg-btn" data-val="5">5</button>
 							<button class="seg-btn active" data-val="10">10</button>
@@ -106,6 +107,14 @@
 					<div class="seg" data-group="play-mode">
 						<button class="seg-btn active" data-val="learn">Learn <span class="seg-note">multiple choice</span></button>
 						<button class="seg-btn" data-val="test">Test <span class="seg-note">type it</span></button>
+					</div>
+					<div class="sub-label">Questions</div>
+					<div class="seg" data-group="questions">
+						<button class="seg-btn" data-val="5">5</button>
+						<button class="seg-btn active" data-val="10">10</button>
+						<button class="seg-btn" data-val="20">20</button>
+						<button class="seg-btn" data-val="30">30</button>
+						<button class="seg-btn" data-val="50">50</button>
 					</div>
 					<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
 					<div class="sub-label">Difficulty</div>
@@ -267,8 +276,8 @@
 			</section>
 		</div>
 	</div>
-	<script src="quicklearn.js?v=7cc867a1"></script>
-	<script src="app.js?v=c052d448"></script>
+	<script src="quicklearn.js?v=d97a18a7"></script>
+	<script src="app.js?v=fba1361a"></script>
 	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
 </body>
 </html>

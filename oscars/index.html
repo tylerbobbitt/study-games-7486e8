@@ -14,10 +14,10 @@
 	<script src="web.js?v=3793f870"></script>
 	<link href='style.css?v=a812d232' rel='stylesheet' />
 	<link href='oscars.css?v=3b72e8fb' rel='stylesheet' />
-	<link href='quicklearn.css?v=2ed6d0a8' rel='stylesheet' />
+	<link href='quicklearn.css?v=f87e5fd6' rel='stylesheet' />
 	<script src='d3.min.js?v=6d64bd2f'></script>
 	<script src='data.js?v=45bae1c3'></script>
-	<script src='more.js?v=b097a3eb'></script>
+	<script src='more.js?v=6e70fc27'></script>
 	<script src='sync.js?v=6b806551' data-prefix='oscarsTrainer.'></script>
 	<script src='transfer.js?v=c5e8a089' data-prefix='oscarsTrainer.'></script>
 	<script src='photos.js?v=f5741d0a' onerror="window.OSCAR_PHOTOS={people:{},casts:{}}"></script>
@@ -38,8 +38,9 @@
 				<h1>Oscars Trainer</h1>
 				<p class="subtitle">Best Picture, acting, directing and screenplay awards, by ceremony year.</p>
 				<div class="tabs main-tabs" id="main-tabs">
-					<button class="tab active" data-view="setup">Play</button>
+					<button class="tab active" data-view="daily">Daily</button>
 					<button class="tab" data-view="ql">Quick Learn</button>
+					<button class="tab" data-view="setup">Play</button>
 					<button class="tab" data-view="stats">My Progress</button>
 				</div>
 			</header>
@@ -74,12 +75,12 @@
 						<button class="seg-btn active" data-val="learn">Learn <span class="seg-note">pick from nominees</span></button>
 						<button class="seg-btn" data-val="test">Test <span class="seg-note">type it</span></button>
 					</div>
-					<div class="sub-label">How many</div>
+					<div class="sub-label">Questions</div>
 					<div class="seg" data-group="count">
-						<button class="seg-btn active" data-val="all">All in range</button>
 						<button class="seg-btn" data-val="5">5</button>
-						<button class="seg-btn" data-val="10">10</button>
+						<button class="seg-btn active" data-val="10">10</button>
 						<button class="seg-btn" data-val="20">20</button>
+						<button class="seg-btn" data-val="30">30</button>
 						<button class="seg-btn" data-val="50">50</button>
 					</div>
 					<details class="more"><summary><span class="more-title">More options</span><span class="more-sum"></span></summary><div class="more-body">
@@ -194,8 +195,8 @@
 			</section>
 		</div>
 	</div>
-	<script src="quicklearn.js?v=7cc867a1"></script>
-	<script src="app.js?v=64fafe90"></script>
+	<script src="quicklearn.js?v=d97a18a7"></script>
+	<script src="app.js?v=a3c50dee"></script>
 	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});</script>
 </body>
 </html>

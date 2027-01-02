@@ -86,6 +86,7 @@
 		countries: new Set(),
 		randomCount: 10,
 		randomPool: 'all',
+		questions: 10,
 		mode: 'learn',
 		difficulty: 'easy',
 		showName: false,
@@ -182,8 +183,8 @@
 		const [w, h] = mapSize();
 		svg.attr('viewBox', `0 0 ${w} ${h}`).selectAll('*').remove();
 		hideTip();
-		const res = {}; S.results.forEach(r => { res[r.id] = r.correct; });
-		const set = S.fullSet.map(id => byId[id]);
+		const res = {}; Round.merge(S.results).forEach(r => { res[r.id] = r.correct; });
+		const set = [...new Set(S.fullSet)].map(id => byId[id]);
 		const fc = { type: 'FeatureCollection', features: set.map(c => ({ type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: focusParts(c) } })) };
 		const proj = d3.geoNaturalEarth1().fitExtent([[10, 10], [w - 10, h - 10]], { type: 'Sphere' });
 		const b = d3.geoPath(proj).bounds(fc);
@@ -389,17 +390,24 @@
 
 	// options
 	bindSeg('play-mode', v => { S.mode = v; });
+	bindSeg('questions', v => { S.questions = +v; updateSetup(); });
 	bindSeg('difficulty', v => { S.difficulty = v; });
 	$('#show-name').addEventListener('change', e => { S.showName = e.target.checked; });
 	$('#show-nb-names').addEventListener('change', e => { S.showNbNames = e.target.checked; });
 
+	// the picked countries, asked as many questions as you chose (they come round again when there are fewer of them)
 	function buildSet() {
+		const r = pickSet(), size = r.ids.length; if (!size) return r;
+		const n = size === 1 ? 1 : S.questions;
+		return { ids: Round.fill(r.ids, n), label: `${r.label} · ${n} question${n === 1 ? '' : 's'}`, msg: `${r.msg} ${n} question${n === 1 ? '' : 's'}${size > n ? `, a random ${n} of them` : ''}, ${Round.limitText(n, size)}.` };
+	}
+	function pickSet() {
 		if (S.sel === 'continent') {
 			if (!S.continent) return { ids: [], msg: 'Click a continent on the map.' };
 			const pool = continentPool();
 			if (!pool.length) return { ids: [], msg: `No ${S.continentPool === 'learned' ? 'learned' : 'unlearned'} countries in ${S.continent} yet.` };
 			const n = Math.min(S.continentCount, pool.length);
-			return { ids: shuffle(pool).slice(0, n).map(c => c.id), label: `${S.continent} · ${n}`, msg: `${n} of ${pool.length} ${S.continent} countries, in random order.` };
+			return { ids: shuffle(pool).slice(0, n).map(c => c.id), label: S.continent, msg: `${n} of ${pool.length} ${S.continent} countries.` };
 		}
 		if (S.sel === 'countries') {
 			const ids = [...S.countries];
@@ -410,7 +418,7 @@
 		if (!pool.length) return { ids: [], msg: S.randomPool === 'learned' ? "You haven't learned any countries yet — get some right in Test mode first." : 'You have learned every country!' };
 		const n = Math.min(S.randomCount, pool.length);
 		const poolName = { all: 'all countries', learned: 'countries you have learned', unlearned: "countries you haven't learned" }[S.randomPool];
-		return { ids: shuffle(pool).slice(0, n).map(c => c.id), label: `Random ${n}`, msg: `${n} random from ${poolName} (${pool.length}).` };
+		return { ids: shuffle(pool).slice(0, n).map(c => c.id), label: 'Random', msg: `${n} random from ${poolName} (${pool.length}).` };
 	}
 	function updateSetup() {
 		const r = buildSet();
@@ -434,9 +442,9 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
 		$('#step-mini').hidden = screen !== 'mini';
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'mini');
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily' || screen === 'mini');
 		if (screen !== 'mini') $('#map').classList.remove('mini-pinning');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 		$('#map-help').textContent = screen === 'play' ? 'Scroll to zoom · drag to pan' : 'Scroll to zoom · drag to pan · hover for names';
@@ -449,7 +457,7 @@
 	});
 
 	function startRound(ids, isRedo) {
-		S.queue = shuffle(ids); S.idx = 0; S.results = []; S.isRedo = isRedo;
+		S.queue = Round.spread(ids); S.idx = 0; S.results = []; S.isRedo = isRedo;
 		const modeTxt = S.mode === 'learn' ? 'Learn' : 'Test';
 		const diffTxt = S.difficulty === 'easy' ? 'Easy' : 'Hard';
 		$('#play-label').textContent = `${S.roundLabel}${isRedo ? ' · Redo' : ''} · ${modeTxt} · ${diffTxt}`;
@@ -576,11 +584,10 @@
 	});
 
 	function showSummary() {
-		const right = S.results.filter(r => r.correct === true);
-		const wrong = S.results.filter(r => !r.correct);
+		const all = Round.merge(S.results), right = all.filter(r => r.correct === true), wrong = all.filter(r => !r.correct), nRight = S.results.filter(r => r.correct === true).length;
 		const total = Typo.counted(S.results);
 		$('#summary-title').textContent = S.isRedo ? 'Redo complete' : 'Round complete';
-		$('#summary-score').innerHTML = `${right.length} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (!right.length ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
+		$('#summary-score').innerHTML = `${nRight} / ${total}<small>${wrong.length ? `${wrong.length} to go` : (!nRight ? '' : S.isRedo ? 'all fixed! 🎉' : 'perfect! 🎉')}${Typo.tail(S.results)}</small>`;
 		$('#redo-btn').hidden = !wrong.length;
 		$('#redo-btn').textContent = `Redo the ${wrong.length} I missed`;
 		$('#replay-btn').className = wrong.length ? 'btn-secondary' : 'btn-primary';
@@ -589,12 +596,12 @@
 			const c = byId[r.id];
 			const li = document.createElement('li'); li.className = Typo.cls(r.correct);
 			const yours = r.correct !== true ? `<span class="yours">${r.given ? 'You said: ' + esc(r.given) : 'Skipped'}</span>` : '';
-			li.innerHTML = `<span>${esc(c.name)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(c.capital)}</span>`;
+			li.innerHTML = `<span>${esc(c.name)}${Round.times(r)}${yours}</span><span class="res">${Typo.sym(r.correct)} ${esc(c.capital)}</span>`;
 			return li;
 		};
 		const section = t => { const li = document.createElement('li'); li.className = 'section'; li.textContent = t; return li; };
 		if (wrong.length) { list.appendChild(section('Missed')); wrong.forEach(r => list.appendChild(row(r))); }
-		const near = S.results.filter(r => r.correct === 'near');
+		const near = all.filter(r => r.correct === 'near');
 		if (near.length) { list.appendChild(section('One-letter typos (not counted)')); near.forEach(r => list.appendChild(row(r))); }
 		if (right.length) { list.appendChild(section('Got right')); right.forEach(r => list.appendChild(row(r))); }
 		$('#qbar-fill').style.width = '100%';
@@ -602,7 +609,7 @@
 		renderResultsMap();
 	}
 	$('#redo-btn').addEventListener('click', () => {
-		const missed = S.results.filter(r => !r.correct).map(r => r.id);
+		const missed = Round.merge(S.results).filter(r => !r.correct).map(r => r.id);
 		if (missed.length) startRound(missed, true);
 	});
 	$('#replay-btn').addEventListener('click', () => startRound(S.fullSet, false));
@@ -718,7 +725,7 @@
 	}
 	bindSeg('stat-metric', v => { S.statMetric = v; renderStatsMap(); });
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
-		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql') openQL(); else if (t.dataset.view === 'mini') openMini(); else exitToSetup();
+		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql' || t.dataset.view === 'daily') openQL(t.dataset.view); else if (t.dataset.view === 'mini') openMini(); else exitToSetup();
 	}));
 
 	// ---------- quick learn ----------
@@ -745,6 +752,7 @@
 	}
 	const bySize = list => list.slice().sort((a, b) => b.area - a.area).map(c => c.id);
 	const QL = window.QuickLearn({
+		daily: { noun: 'capital' },
 		root: $('#step-ql'),
 		storageKey: 'capitalsTrainer.quicklearn.v1',
 		allIds: PLAYABLE.map(c => c.id),
@@ -778,7 +786,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Uses your Easy/Hard, country-name and neighbor-name settings from the Play tab.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 	$('#open-stats').addEventListener('click', openStats);
 
 	// ---------- mini games ----------
@@ -1094,8 +1102,7 @@
 	syncContinentSlider();
 	updateProgress();
 	updateSetup();
-	show('setup');
-	renderWorld();
+	openQL('daily');
 
 	// expose for debugging
 	window.__capitals = { S, ALL, byId, PLAYABLE, norm, checkTyped, focusParts, M, MS, checkName, flagOf, pinTolerance };
