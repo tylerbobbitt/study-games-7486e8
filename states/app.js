@@ -492,9 +492,9 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
 		$('#step-mini').hidden = screen !== 'mini';
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'mini');
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily' || screen === 'mini');
 		if (screen !== 'mini') $('#map').classList.remove('mini-pinning');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 		$('#map-help').textContent = screen === 'play' ? 'Scroll to zoom · drag to pan' : 'Scroll to zoom · drag to pan · hover for names';
@@ -784,7 +784,7 @@
 	}
 	bindSeg('stat-metric', v => { S.statMetric = v; renderStatsMap(); });
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
-		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql') openQL(); else if (t.dataset.view === 'mini') openMini(); else exitToSetup();
+		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql' || t.dataset.view === 'daily') openQL(t.dataset.view); else if (t.dataset.view === 'mini') openMini(); else exitToSetup();
 	}));
 
 	// ---------- quick learn ----------
@@ -809,6 +809,7 @@
 	}
 	const bySize = list => list.slice().sort((a, b) => b.area - a.area).map(c => c.id);
 	const QL = window.QuickLearn({
+		daily: { noun: 'state' },
 		root: $('#step-ql'),
 		storageKey: 'statesTrainer.quicklearn.v1',
 		allIds: PLAYABLE.map(c => c.id),
@@ -844,7 +845,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Uses your Easy/Hard, state-name and neighbor-name settings from the Play tab.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 	$('#open-stats').addEventListener('click', openStats);
 
 	// ---------- mini games ----------
@@ -1152,4 +1153,5 @@
 
 	// expose for debugging
 	window.__states = { S, ALL, byId, PLAYABLE, norm, checkTyped, focusParts, M, MS, checkName, pinTolerance };
+	openQL('daily');
 })();

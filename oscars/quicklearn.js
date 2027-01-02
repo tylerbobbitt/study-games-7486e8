@@ -435,7 +435,9 @@ window.QuickLearn = function (A) {
 	function toTop(sel) { const box = A.root.closest('#sidebar'); if (box) box.scrollTop += $(sel).getBoundingClientRect().top - box.getBoundingClientRect().top - 8; }
 
 	// ---------- daily ----------
-	const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+	const plural = (n, w) => `${n} ${n === 1 ? w : w.replace(/y$/, 'ie') + 's'}`;
+	// some games' titles already say the answer
+	const extraAnswer = id => { const a = A.answerText(id); return A.title(id).includes(a) ? '' : a; };
 	function renderDaily() {
 		const D = st.settings.daily, p = dailyPlan(), nAll = p.learned.length + p.todo.length;
 		const seg = (cls, cur, note) => $(cls).querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', +b.dataset.val === cur); const s = b.querySelector('.seg-note'); if (s && note) s.textContent = note(+b.dataset.val); });
@@ -443,7 +445,7 @@ window.QuickLearn = function (A) {
 		$('.qd-tag').textContent = `${p.learned.length} of ${nAll} learned`;
 		$('.qd-learn-desc').innerHTML = p.todo.length ? `${p.learned.length ? 'Still to learn' : 'Next up'}: ${p.batches ? `<b>${esc(p.batches.join(', '))}</b> (${plural(p.todo.length, DAILY.noun)})` : `<b>${plural(p.todo.length, DAILY.noun)}</b>`}. Same order as Quick Learn: see the answers, then multiple choice.`
 			: nAll ? (upNext(1).length && D.learnX < 3 ? 'Today\'s set is learned. Want more? Pick a bigger size above and it adds to it.' : 'Today\'s set is learned.') : 'Everything on this path is started. Pick another path in Quick Learn\'s settings.';
-		$('.qd-set').innerHTML = p.learned.map(id => `<li class="done"><span>✓ ${esc(A.title(id))}</span><span class="res">${esc(A.answerText(id))}</span></li>`).join('') + p.todo.map(id => `<li><span>${esc(A.title(id))}</span></li>`).join('');
+		$('.qd-set').innerHTML = p.learned.map(id => `<li class="done"><span>✓ ${esc(A.title(id))}</span><span class="res">${esc(extraAnswer(id))}</span></li>`).join('') + p.todo.map(id => `<li><span>${esc(A.title(id))}</span></li>`).join('');
 		const go = type => A.root.querySelector(`.qd-go[data-type=${type}]`);
 		go('dlearn').innerHTML = p.todo.length ? `Learn ${p.learned.length ? 'the other ' : ''}${p.todo.length} &rarr;` : 'Learned ✓'; go('dlearn').disabled = !p.todo.length;
 		const win = introOn(D.days), when = D.days === 1 ? 'today' : D.days === 2 ? 'today and yesterday' : `in the last ${D.days} days`;

@@ -394,19 +394,20 @@
 	// ---------- screens ----------
 	function show(s) {
 		screen = s;
-		['setup', 'play', 'summary', 'stats', 'ql'].forEach(k => { $('#step-' + k).hidden = k !== s; });
-		$('#main-tabs').hidden = !(s === 'setup' || s === 'stats' || s === 'ql');
+		['setup', 'play', 'summary', 'stats', 'ql'].forEach(k => { $('#step-' + k).hidden = k !== (s === 'daily' ? 'ql' : s); });   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(s === 'setup' || s === 'stats' || s === 'ql' || s === 'daily');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === s));
 		if (s !== 'play') onCellClick = null;
 		if (s === 'setup') { onCellClick = null; refreshSetup(); }
 		$('#sidebar').scrollTop = 0;
 	}
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
-		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql') openQL(); else show('setup');
+		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql' || t.dataset.view === 'daily') openQL(t.dataset.view); else show('setup');
 	}));
 
 	// ---------- quick learn ----------
 	const QL = window.QuickLearn({
+		daily: { noun: 'element' },
 		root: $('#step-ql'),
 		storageKey: 'elementsTrainer.quicklearn.v1',
 		allIds: ALL_IDS,
@@ -440,10 +441,11 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Questions show the symbol (highlighted on the table) and ask for the name.'
 	});
-	function openQL() { show('ql'); QL.open(); }
+	function openQL(page) { show(page); QL.open(page); }
 
 	// ---------- start ----------
 	selectTab(S.sel);
 	show('setup');
 	window.__periodic = { EL, byId, S, checkAnswer, groupOf };
+	openQL('daily');
 })();

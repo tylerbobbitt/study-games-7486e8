@@ -242,8 +242,8 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql');
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 		$('#tiles').hidden = screen === 'play';
 		$('#stage').hidden = screen !== 'play';
@@ -563,13 +563,14 @@
 	}
 	function openStats() { show('stats'); renderStatsList(); renderStatsTiles(); $('#sidebar').scrollTop = 0; }
 	bindSeg('stat-metric', v => { S.statMetric = v; renderStatsTiles(); });
-	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'stats' ? openStats() : t.dataset.view === 'ql' ? openQL() : exitToSetup()));
+	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'stats' ? openStats() : t.dataset.view === 'ql' || t.dataset.view === 'daily' ? openQL(t.dataset.view) : exitToSetup()));
 
 	// ---------- quick learn ----------
 	const showTiles = () => { $('#tiles').hidden = false; $('#stage').hidden = true; $('#tiles-help').hidden = false; };
 	const inOrder = (dir, list) => list.slice().sort((a, b) => dir === 'old' ? a.n - b.n : b.n - a.n).map(p => p.id);
 	const DIR = { key: 'dir', label: 'Direction', choices: [['old', 'Washington first'], ['new', 'Newest first']] };
 	const QL = window.QuickLearn({
+		daily: { noun: 'president' },
 		root: $('#step-ql'),
 		storageKey: 'presidentsTrainer.quicklearn.v1',
 		allIds: P.map(p => p.id),
@@ -636,7 +637,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Quick Learn asks “Who was the Nth president?”. The deep section adds party and vice president.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 	$('#open-stats').addEventListener('click', openStats);
 
 	// ---------- init ----------
@@ -644,4 +645,5 @@
 	setRange(S.from, S.to);
 	updateProgress();
 	window.__presidents = { S, P, byId, checkPres, checkVP, checkParty, presForms, FAMILY, whoIs };
+	openQL('daily');
 })();

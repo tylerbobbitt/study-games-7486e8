@@ -182,14 +182,14 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
-		$('#main-tabs').hidden = !(screen === 'type' || screen === 'stats' || screen === 'ql');
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(screen === 'type' || screen === 'stats' || screen === 'ql' || screen === 'daily');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active',
 			t.dataset.view === screen && (screen !== 'type' || t.dataset.type === S.type)));
 	}
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
 		if (t.dataset.view === 'type') openType(t.dataset.type);
-		else if (t.dataset.view === 'ql') openQL();
+		else if (t.dataset.view === 'ql' || t.dataset.view === 'daily') openQL(t.dataset.view);
 		else openStats();
 	}));
 
@@ -480,6 +480,7 @@
 		$('#map-help').textContent = 'Colored by Quick Learn level · pink = up next';
 	}
 	const QL = window.QuickLearn({
+		daily: { noun: 'landmark' },
 		root: $('#step-ql'),
 		storageKey: 'landmarksTrainer.quicklearn.v1',
 		allIds: ITEMS.map(i => i.id),
@@ -521,9 +522,10 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Every type is included; limit reviews to some types with the Types switches.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 
 	// ---------- start ----------
 	openType(TYPE[settings.lastType] ? settings.lastType : 'rivers');
 	window.addEventListener('storage', e => { if (e.key === PKEY) { try { progress = JSON.parse(e.newValue) || {}; } catch (x) { } } });
+	openQL('daily');
 })();

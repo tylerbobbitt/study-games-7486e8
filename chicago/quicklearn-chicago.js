@@ -154,12 +154,13 @@
 	function setView(v) {
 		view = v;
 		document.querySelectorAll('#main-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-		$('#step-ql').hidden = v !== 'ql';
-		if (v === 'ql') {
+		const ql = v === 'ql' || v === 'daily';   // Daily is Quick Learn's other page
+		$('#step-ql').hidden = !ql;
+		if (ql) {
 			$('#step-area').hidden = true; $('#step-play').hidden = true;
 			if (map.getLayer('region-streets-hit')) map.setLayoutProperty('region-streets-hit', 'visibility', 'none');
 			setPlayLayers(false);
-			QL.open();
+			QL.open(v);
 		} else {
 			clearQLMap();
 			setPlayLayers(true);
@@ -178,6 +179,7 @@
 	// ---------- the engine ----------
 	const MAJ_IDS = MAJOR_ORDER;
 	const QL = window.QuickLearn({
+		daily: { noun: 'street' },
 		root: $('#step-ql'),
 		storageKey: 'chicagoTrainer.quicklearn.v1',
 		allIds: ALL,
@@ -227,6 +229,7 @@
 	});
 
 	// the map may still be loading the first time Quick Learn opens
-	map.on('load', () => { if (view === 'ql') { setPlayLayers(false); if (lastHome) showLevels(...lastHome); if (QL.inSession()) QL.open(); } });
+	map.on('load', () => { if (view !== 'play') { setPlayLayers(false); if (map.getLayer('region-streets-hit')) map.setLayoutProperty('region-streets-hit', 'visibility', 'none'); if (lastHome) showLevels(...lastHome); if (QL.inSession()) QL.open(); } });
 	window.__chicagoQL = { QL, canon, checkTyped, displayName, MAJ_IDS, lengthOf, progress: () => progress };
+	setView('daily');
 })();

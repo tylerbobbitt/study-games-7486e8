@@ -193,8 +193,8 @@
 	// ---------- game ----------
 	function show(screen) {
 		S.screen = screen;
-		['setup', 'play', 'summary', 'stats', 'ql'].forEach(s => { $('#step-' + s).hidden = s !== screen; });
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql');
+		['setup', 'play', 'summary', 'stats', 'ql'].forEach(s => { $('#step-' + s).hidden = s !== (screen === 'daily' ? 'ql' : screen); });   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily');
 		$('#map').classList.toggle('mini-pinning', screen === 'play' && S.ask === 'pin');
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 	}
@@ -432,7 +432,7 @@
 	}
 	$('#open-stats').addEventListener('click', openStats);
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
-		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql') openQL(); else exitToSetup();
+		if (t.dataset.view === 'stats') openStats(); else if (t.dataset.view === 'ql' || t.dataset.view === 'daily') openQL(t.dataset.view); else exitToSetup();
 	}));
 
 	// ---------- quick learn: see a park's dot, name the park ----------
@@ -445,6 +445,7 @@
 		$('#map-help').textContent = 'Dots colored by Quick Learn level · pink = up next';
 	}
 	const QL = window.QuickLearn({
+		daily: { noun: 'park' },
 		root: $('#step-ql'),
 		storageKey: 'parksTrainer.quicklearn.v1',
 		allIds: PLAYABLE.map(p => p.id),
@@ -481,7 +482,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Shows the park\'s dot (and what it\'s known for) — you name the park.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 
 	// ---------- init ----------
 	updateProgress();
@@ -489,4 +490,5 @@
 	show('setup');
 	renderSetupMap();
 	window.__parks = { S, ALL, byId, checkPark, checkState, pinTolerance, QL };
+	openQL('daily');
 })();

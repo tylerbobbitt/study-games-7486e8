@@ -300,8 +300,8 @@
 		$('#step-play').hidden = screen !== 'play';
 		$('#step-summary').hidden = screen !== 'summary';
 		$('#step-stats').hidden = screen !== 'stats';
-		$('#step-ql').hidden = screen !== 'ql';
-		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql');
+		$('#step-ql').hidden = screen !== 'ql' && screen !== 'daily';   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !(screen === 'setup' || screen === 'stats' || screen === 'ql' || screen === 'daily');
 		const tab = screen === 'setup' ? S.section : screen;
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === tab));
 		board.hidden = screen === 'play';
@@ -549,7 +549,7 @@
 	function openStats() { show('stats'); renderStatsList(); renderStatsBoard(); $('#sidebar').scrollTop = 0; }
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => {
 		const v = t.dataset.view;
-		if (v === 'stats') openStats(); else if (v === 'ql') openQL(); else { setSection(v); exitToSetup(); }
+		if (v === 'stats') openStats(); else if (v === 'ql' || v === 'daily') openQL(v); else { setSection(v); exitToSetup(); }
 	}));
 	$('#open-stats').addEventListener('click', openStats);
 
@@ -558,6 +558,7 @@
 	const LGOPT = { key: 'lg', label: 'League', choices: LEAGUES.map(lg => [lg, `${LG[lg].name} (${LG[lg].league})`]) };
 	const byYear = (dir, list) => list.slice().sort((a, b) => (dir === 'old' ? a.year - b.year : b.year - a.year) || LEAGUES.indexOf(a.lg) - LEAGUES.indexOf(b.lg)).map(q => q.id);
 	const QL = window.QuickLearn({
+		daily: { noun: 'card' },
 		root: $('#step-ql'),
 		storageKey: 'sportsTrainer.quicklearn.v1',
 		allIds: ALL.map(q => q.id),
@@ -616,7 +617,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Quick Learn asks for the champion (or the stadium); the Full answers section adds the opponent, MVP and city.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 
 	// ---------- init ----------
 	show('setup');
@@ -624,4 +625,5 @@
 	setRange(S.from, S.to);
 	updateProgress();
 	window.__sports = { S, C, V, byId, teamForms, venueForms, cityForms, nameForms, matchForms, franchise };
+	openQL('daily');
 })();

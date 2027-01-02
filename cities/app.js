@@ -340,15 +340,15 @@
 	// ---------- screens ----------
 	function show(screen) {
 		G.screen = screen;
-		['setup', 'play', 'summary', 'stats', 'ql', 'mini'].forEach(s => { $('#step-' + s).hidden = s !== screen; });
-		$('#main-tabs').hidden = !['setup', 'stats', 'ql', 'mini'].includes(screen);
+		['setup', 'play', 'summary', 'stats', 'ql', 'mini'].forEach(s => { $('#step-' + s).hidden = s !== (screen === 'daily' ? 'ql' : screen); });   // Daily is Quick Learn's other page
+		$('#main-tabs').hidden = !['setup', 'stats', 'ql', 'daily', 'mini'].includes(screen);
 		document.querySelectorAll('#main-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.view === screen));
 	}
 	$('#main-tabs').addEventListener('click', e => {
 		const t = e.target.closest('.tab'); if (!t) return;
 		const v = t.dataset.view;
 		if (v === 'setup') { show('setup'); updateSetup(); }
-		else if (v === 'ql') openQL();
+		else if (v === 'ql' || v === 'daily') openQL(v);
 		else if (v === 'stats') openStats();
 		else if (v === 'mini') openMini();
 	});
@@ -601,6 +601,7 @@
 	const inArea = (x, a) => a === 'all' || x.continent === a;
 	const AREA_CHOICES = [['all', 'Whole world'], ...CONTINENTS.map(c => [c, c])];
 	const QL = window.QuickLearn({
+		daily: { noun: 'city' },
 		root: $('#step-ql'),
 		storageKey: 'citiesTrainer.quicklearn.v1',
 		allIds: CITIES.map(x => x.id),
@@ -641,7 +642,7 @@
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Quick Learn shows a city\'s dot on the map; you name it.'
 	});
-	function openQL() { show('ql'); QL.open(); $('#sidebar').scrollTop = 0; }
+	function openQL(page) { show(page); QL.open(page); $('#sidebar').scrollTop = 0; }
 
 	// ---------- mini game: bigger city ----------
 	const MKEY = 'citiesTrainer.mini.v1';
@@ -757,4 +758,5 @@
 	renderCountryList();
 	show('setup');
 	updateSetup();
+	openQL('daily');
 })();
