@@ -69,6 +69,9 @@ window.Typo = (() => {
    half new, half older typed test. It uses the same levels, and its own display toggles.
      dlearn – Learn new, for what's left of today's set
      dmc / dtest – every item of the chosen days 1x, 2x or 3x; dmix – half from those days, half from everything older
+   An app can have a story card (A.story) shown before each new batch's own cards, e.g. how one Oscars year fits together.
+   An app can have reverse questions (A.reverse, switched by the toggle with key 'reverse'): about half of a review's questions
+   then ask the other way round. They count like any other question; a missed one is retried the same way round.
    Ending a session without saving rolls back everything it changed. */
 window.QuickLearn = function (A) {
 	'use strict';
@@ -105,7 +108,7 @@ window.QuickLearn = function (A) {
 	// which: 'main' (display toggles), 'deep' (follow-up toggles for the deep section) or 'all'
 	const togglesHTML = (cls, which) => { const list = TOGGLES.filter(t => which === 'all' || !!t.deep === (which === 'deep'));
 		return list.length ? `<div class="ql-toggles ${cls}">${list.map(t =>
-		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : t.mainFollow ? 'data-main-follow' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
+		`<label class="check-row" ${t.deep ? 'data-deep-toggle' : t.mainFollow ? 'data-main-follow' : t.key === 'reverse' ? 'data-reverse' : ''}><input type="checkbox" data-toggle="${t.key}" /> ${esc(t.label)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</label>`).join('')}</div>` : ''; };
 	const DEEP = A.deep || null;
 	const followsOn = () => !!(A.followUps && X && (X.deep || (isReviewType(X.type) && TOGGLES.some(t => t.mainFollow && tog()[t.key]))));
 	const followsFor = id => A.followUps(id, X.deep);
@@ -443,7 +446,7 @@ window.QuickLearn = function (A) {
 		const seg = (cls, cur, note) => $(cls).querySelectorAll('.seg-btn').forEach(b => { b.classList.toggle('active', +b.dataset.val === cur); const s = b.querySelector('.seg-note'); if (s && note) s.textContent = note(+b.dataset.val); });
 		seg('.qd-learnx', D.learnX, n => (p.batches ? plural(n, DAILY.batch) : plural(n * st.settings.newPerDay, DAILY.noun)));
 		$('.qd-tag').textContent = `${p.learned.length} of ${nAll} learned`;
-		$('.qd-learn-desc').innerHTML = p.todo.length ? `${p.learned.length ? 'Still to learn' : 'Next up'}: ${p.batches ? `<b>${esc(p.batches.join(', '))}</b> (${plural(p.todo.length, DAILY.noun)})` : `<b>${plural(p.todo.length, DAILY.noun)}</b>`}. Same order as Quick Learn: see the answers, then multiple choice.`
+		$('.qd-learn-desc').innerHTML = p.todo.length ? `${p.learned.length ? 'Still to learn' : 'Next up'}: ${p.batches ? `<b>${esc(p.batches.join(', '))}</b> (${plural(p.todo.length, DAILY.noun)})` : `<b>${plural(p.todo.length, DAILY.noun)}</b>`}. Same order as Quick Learn: ${A.story && p.batches ? 'the story of the year, then' : 'see'} the answers, then multiple choice.`
 			: nAll ? (upNext(1).length && D.learnX < 3 ? 'Today\'s set is learned. Want more? Pick a bigger size above and it adds to it.' : 'Today\'s set is learned.') : 'Everything on this path is started. Pick another path in Quick Learn\'s settings.';
 		$('.qd-set').innerHTML = p.learned.map(id => `<li class="done"><span>✓ ${esc(A.title(id))}</span><span class="res">${esc(extraAnswer(id))}</span></li>`).join('') + p.todo.map(id => `<li><span>${esc(A.title(id))}</span></li>`).join('');
 		const go = type => A.root.querySelector(`.qd-go[data-type=${type}]`);
@@ -658,7 +661,20 @@ window.QuickLearn = function (A) {
 		const box = $('.ql-toggles-session'); if (box) box.hidden = !(X && (X.practice || isReviewType(X.type) || isDaily(X.type)));
 		A.root.querySelectorAll('.ql-toggles-session [data-deep-toggle]').forEach(l => { l.hidden = !(X && X.deep); });
 		A.root.querySelectorAll('.ql-toggles-session [data-main-follow]').forEach(l => { l.hidden = !X || X.deep || X.practice || X.type === 'dlearn'; });
+		A.root.querySelectorAll('.ql-toggles-session [data-reverse]').forEach(l => { l.hidden = !X || X.deep || X.practice || X.type === 'dlearn'; });
 	}
+	// ---------- the question either way round ----------
+	const REV = A.reverse || null;
+	// which way a review question goes: an item asked again goes the other way, otherwise it's an even mix
+	function pickWay(cur) {
+		if (!REV || cur.kind !== 'review' || cur.rev !== undefined) return;
+		if (!tog().reverse || X.deep || !REV.can(cur.id)) { cur.rev = false; return; }
+		if (!X.ways || !X.ways.length) X.ways = shuffle([true, true, false, false]);
+		cur.rev = cur.id in X.way ? !X.way[cur.id] : X.ways.pop();
+		X.way[cur.id] = cur.rev;
+	}
+	const promptOf = (cur, revealed) => (cur.rev ? REV.promptHTML(cur.id, revealed) : A.promptHTML(cur.id, revealed));
+	const drawItem = (cur, revealed, hide) => A.renderItem(cur.id, revealed, hide, !!cur.rev);
 	// follow-up keys still to come for the current item (their answers stay hidden on the stage)
 	function hideNow() {
 		if (!followsOn() || !X.cur || !X.cur.id) return [];
@@ -669,8 +685,8 @@ window.QuickLearn = function (A) {
 	}
 	function redrawCur() {
 		if (!X || !X.cur || !X.cur.id) return;
-		const pr = $('.ql-card .prompt'); if (pr && X.cur.kind !== 'follow') pr.innerHTML = A.promptHTML(X.cur.id, X.answered);
-		A.renderItem(X.cur.id, X.answered || X.cur.kind === 'follow', hideNow());
+		const pr = $('.ql-card .prompt'); if (pr && X.cur.kind !== 'follow') pr.innerHTML = promptOf(X.cur, X.answered);
+		drawItem(X.cur, X.answered || X.cur.kind === 'follow', hideNow());
 	}
 	A.root.addEventListener('change', e => {
 		const cb = e.target.closest('[data-toggle]'); if (!cb) return;
@@ -683,6 +699,8 @@ window.QuickLearn = function (A) {
 			// redraw the current card with the new setting, keeping whatever was already answered
 			// a bonus question that was just switched off is skipped
 			if (X.cur && X.cur.kind === 'follow' && !X.answered && !followsFor(X.cur.id).some(s => s.key === X.cur.key)) return nextStep();
+			// reverse questions switched off while one is waiting: ask it the usual way instead
+			if (cb.dataset.toggle === 'reverse' && !cb.checked && X.cur && X.cur.kind === 'review' && X.cur.rev && !X.answered) { X.way[X.cur.id] = false; X.queue.unshift({ ...X.cur, rev: false }); return nextStep(); }
 			redrawCur();
 			const inp = $('.ql-card .ql-input'); if (inp && !inp.disabled) inp.focus();
 		}
@@ -695,8 +713,8 @@ window.QuickLearn = function (A) {
 			type: 'practice', practice: true, deep: false, phase: null, queue: [], cur: null, answered: false,
 			reviews: [], dueAtStart: new Set(), pool: [], drawLeft: 0, drawn: 0, recent: [], asked: {}, skipped: new Set(), styles: null,
 			placement: [], newIds: [], fix: [], list,
-			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
-			firstTry: {}, done: 0, total: list.length
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, missRev: {}, promoted: [], practiced: [], follow: {} },
+			way: {}, firstTry: {}, done: 0, total: list.length
 		};
 		A.setTabsVisible(false);
 		screen('session'); toTop('.ql-session'); $('.ql-exit-box').hidden = true;
@@ -724,8 +742,8 @@ window.QuickLearn = function (A) {
 			pool, limit: askLimit(nDraw, pool.length), drawLeft: nDraw, drawn: 0, recent: [], asked: {}, skipped: new Set(),
 			styles: type === 'review' || type === 'smartmix' ? shuffle(Array.from({ length: nDraw }, (_, i) => st.settings.typing && i < Math.round(nDraw / 2) ? 'type' : 'mc')) : null,
 			placement: fresh.filter(id => A.isLearned(id)), newIds: fresh.filter(id => !A.isLearned(id)), fix: [],
-			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, promoted: [], practiced: [], follow: {} },
-			firstTry: {}, done: 0, total: 0
+			stats: { reviewed: 0, reviewRight: 0, learned: [], typed: [], missed: new Set(), near: new Set(), missStyle: {}, missRev: {}, promoted: [], practiced: [], follow: {} },
+			way: {}, firstTry: {}, done: 0, total: 0
 		};
 		const typeNew = st.settings.typing ? 1 : 0;
 		X.total = fixed ? fixed.length : type === 'new' || type === 'dlearn' ? X.placement.length + X.newIds.length * 2
@@ -752,14 +770,17 @@ window.QuickLearn = function (A) {
 		return q;
 	}
 	function buildQueue(ph) {
-		if (ph === 'practice') return shuffle(X.list).map(m => ({ id: m.id, kind: 'practice', style: m.style }));
+		if (ph === 'practice') return shuffle(X.list).map(m => ({ id: m.id, kind: 'practice', style: m.style, rev: m.rev }));
 		if (ph === 'place') return shuffle(X.placement.map(placeItem));
 		if (ph === 'review' && X.fixed) return X.fixed.map(id => ({ id, kind: 'review', style: X.type === 'dmc' ? 'mc' : 'type' }));
 		if (ph === 'review') return X.drawLeft > 0 ? [drawNext()] : [];
-		if (ph === 'study') return X.newIds.map(id => ({ id, kind: 'study' }));
+		if (ph === 'study') return X.newIds.flatMap((id, i) => {
+			const b = A.story && batchOf(id), first = b && (!i || batchOf(X.newIds[i - 1]).key !== b.key);
+			return [...(first ? [{ id, kind: 'story' }] : []), { id, kind: 'study' }];
+		});
 		if (ph === 'mc') return shuffle(X.newIds).map(id => ({ id, kind: 'mc', style: 'mc' }));
 		if (ph === 'mixed') return mixedQueue();
-		if (ph === 'fix') return shuffle(X.fix).map(f => ({ id: f.id, kind: 'fix', style: f.style }));
+		if (ph === 'fix') return shuffle(X.fix).map(f => ({ id: f.id, kind: 'fix', style: f.style, rev: f.rev }));
 		if (ph === 'offer') return st.settings.typing && X.newIds.length ? [{ kind: 'offer' }] : [];
 		if (ph === 'recall') return X.wantTyping ? shuffle(X.newIds).map(id => ({ id, kind: 'recall', style: 'type' })) : [];
 		return [];
@@ -803,7 +824,8 @@ window.QuickLearn = function (A) {
 		if (!X.queue.length && X.phase === 'review' && X.drawLeft > 0) { const q = drawNext(); if (q) X.queue.push(q); else { X.total -= X.drawLeft; X.drawLeft = 0; } }
 		if (!X.queue.length) return nextPhase();
 		X.cur = X.queue.shift(); X.answered = false;
-		const { id, kind, style } = X.cur;
+		pickWay(X.cur);
+		const { id, kind, style, rev } = X.cur;
 		if (kind === 'follow') {   // bonus question after a right answer; skipped if its checkbox was turned off
 			const step = followsFor(id).find(s => s.key === X.cur.key);
 			if (!step) return nextStep();
@@ -817,6 +839,15 @@ window.QuickLearn = function (A) {
 		$('.ql-next').hidden = true;
 		const card = $('.ql-card');
 
+		if (kind === 'story') {
+			card.innerHTML = A.story.html(id);
+			const nb = $('.ql-next'); nb.hidden = false; nb.innerHTML = 'On to the awards &rarr;';
+			X.answered = true;
+			$('.ql-keys').textContent = 'Read it through, then press Enter.';
+			setTimeout(() => { nb.focus({ preventScroll: true }); toTop('.ql-session'); }, 0);   // long card: start reading at the top
+			A.story.render(id);
+			return;
+		}
 		if (kind === 'study') {
 			card.innerHTML = `<div class="ql-new-badge">New</div>${A.studyHTML(id)}`;
 			const nb = $('.ql-next'); nb.hidden = false; nb.innerHTML = 'Got it &rarr;';
@@ -846,14 +877,14 @@ window.QuickLearn = function (A) {
 			: kind === 'review' ? `<div class="ql-new-badge lvl" style="background:${LEVEL_COLORS[levelOf(id)]}">${lvlLabel(levelOf(id))}${X.dueAtStart.has(id) ? '' : ' · extra practice'}${X.cur.why ? ` · ${esc(X.cur.why)}` : ''}</div>`
 			: (kind === 'mc' || kind === 'recall') && X.type === 'mixed' ? `<div class="ql-new-badge">New${kind === 'recall' ? ' · type it' : ''}</div>` : '';
 		if (style === 'mc') {
-			const opts = A.mcOptions(id);
-			card.innerHTML = `${tag}<div class="prompt">${A.promptHTML(id)}</div><div class="mc-options">${opts.map((o, i) =>
+			const opts = rev ? REV.mcOptions(id) : A.mcOptions(id);
+			card.innerHTML = `${tag}<div class="prompt">${promptOf(X.cur)}</div><div class="mc-options">${opts.map((o, i) =>
 				`<button class="mc-option" data-i="${i}"><span class="num">${i + 1}</span>${esc(o.label)}</button>`).join('')}</div>`;
 			card.querySelectorAll('.mc-option').forEach(b => b.addEventListener('click', () => answerMC(opts, +b.dataset.i)));
 			$('.ql-keys').textContent = 'Number keys to answer, Enter for next.';
 		} else {
-			card.innerHTML = `${tag}<div class="prompt">${kind === 'follow' ? X.cur.step.prompt : A.promptHTML(id)}</div>
-				<div class="input-row"><input type="text" class="ql-input" placeholder="${esc(kind === 'follow' ? X.cur.step.placeholder : A.placeholder(id))}" autocomplete="off" spellcheck="false" /></div>
+			card.innerHTML = `${tag}<div class="prompt">${kind === 'follow' ? X.cur.step.prompt : promptOf(X.cur)}</div>
+				<div class="input-row"><input type="text" class="ql-input" placeholder="${esc(kind === 'follow' ? X.cur.step.placeholder : rev ? REV.placeholder : A.placeholder(id))}" autocomplete="off" spellcheck="false" /></div>
 				<div class="mode-actions"><button class="btn-primary ql-guess">Guess</button><button class="btn-secondary ql-idk">I don't know</button>
 				${kind === 'recall' && X.phase === 'recall' ? '<button class="btn-link ql-skip-typing">Skip the rest of the typing</button>' : ''}</div>`;
 			const inp = card.querySelector('.ql-input');
@@ -865,7 +896,7 @@ window.QuickLearn = function (A) {
 			setTimeout(() => inp.focus(), 0);
 			$('.ql-keys').textContent = 'Enter to guess, Enter again for next.';
 		}
-		A.renderItem(id, kind === 'follow', hideNow());
+		drawItem(X.cur, kind === 'follow', hideNow());
 	}
 	function showFeedback(ok, note) {
 		const { id } = X.cur;
@@ -873,13 +904,13 @@ window.QuickLearn = function (A) {
 		const fb = $('.ql-feedback');
 		fb.className = 'feedback ql-feedback ' + Typo.fb(ok);
 		const ans = X.cur.kind === 'follow' ? `<span class="answer">${esc(X.cur.step.answer)}</span>`
-			: A.feedbackAnswer ? A.feedbackAnswer(id, hideNow()) : `<span class="answer">${esc(A.answerText(id))}</span>`;
+			: X.cur.rev ? REV.answerHTML(id) : A.feedbackAnswer ? A.feedbackAnswer(id, hideNow()) : `<span class="answer">${esc(A.answerText(id))}</span>`;
 		fb.innerHTML = (ok === 'near' ? `≈ Almost — it's ${ans}` : ok ? `✓ Correct — ${ans}` : `✗ It's ${ans}`)
 			+ (note ? `<span class="note">${note}</span>` : '');
 		const nb = $('.ql-next'); nb.hidden = false; nb.innerHTML = 'Next &rarr;';
 		setTimeout(() => nb.focus(), 0);
-		const pr = $('.ql-card .prompt'); if (pr && X.cur.kind !== 'follow') pr.innerHTML = A.promptHTML(id, true);
-		A.renderItem(id, true, hideNow());
+		const pr = $('.ql-card .prompt'); if (pr && X.cur.kind !== 'follow') pr.innerHTML = promptOf(X.cur, true);
+		drawItem(X.cur, true, hideNow());
 	}
 
 	// one place that applies a right/wrong answer to the item's level
@@ -896,12 +927,12 @@ window.QuickLearn = function (A) {
 			return showFeedback(ok, missNote || (ok ? 'Bonus point!' : ''));
 		}
 		if (kind === 'practice') {
-			if (!(id in X.firstTry)) { X.firstTry[id] = ok; if (ok) X.stats.reviewRight++; else { X.stats.missed.add(id); X.stats.missStyle[id] = style; } }
+			if (!(id in X.firstTry)) { X.firstTry[id] = ok; if (ok) X.stats.reviewRight++; else { X.stats.missed.add(id); X.stats.missStyle[id] = style; X.stats.missRev[id] = X.cur.rev; } }
 			if (ok) X.done++; else { X.queue.push(X.cur); X.total++; }
 			return showFeedback(ok, missNote || (ok ? 'Got it.' : 'It will come up again.'));
 		}
 		A.record(id, style === 'type' ? 'test' : 'learn', ok);
-		if (!ok && !X.stats.missStyle[id]) X.stats.missStyle[id] = style;
+		if (!ok && !X.stats.missStyle[id]) { X.stats.missStyle[id] = style; X.stats.missRev[id] = X.cur.rev; }
 		let note = missNote || '';
 		const add = s => { note += (note ? ' ' : '') + s; };
 		if (ok) X.done++;
@@ -922,7 +953,7 @@ window.QuickLearn = function (A) {
 				if (isSmart(X.type)) add('Back to level 1 — it\'s now more likely to come up again.');
 				else if (X.fixed) add('Back to level 1.');
 				else {
-					if (!X.fix.some(f => f.id === id)) { X.fix.push({ id, style: X.cur.style }); X.total++; }
+					if (!X.fix.some(f => f.id === id)) { X.fix.push({ id, style: X.cur.style, rev: X.cur.rev }); X.total++; }
 					add('Back to level 1 — you\'ll try it again before the end.');
 				}
 			}
@@ -994,7 +1025,7 @@ window.QuickLearn = function (A) {
 		showFeedback('near', note);
 	}
 	function askFollows(id, add) {
-		if (!followsOn()) return;
+		if (!followsOn() || X.cur.rev) return;   // a reverse question has already given the rest away
 		const steps = followsFor(id);
 		X.queue.unshift(...steps.map(s => ({ id, kind: 'follow', key: s.key, style: 'type' })));
 		X.total += steps.length;
@@ -1011,10 +1042,10 @@ window.QuickLearn = function (A) {
 		const card = $('.ql-card'), inp = card.querySelector('.ql-input');
 		const val = inp.value.trim();
 		if (!giveUp && !val) { inp.focus(); return; }
-		const r = giveUp ? { ok: false } : X.cur.kind === 'follow' ? X.cur.step.check(val) : A.checkTyped(X.cur.id, val);
+		const r = giveUp ? { ok: false } : X.cur.kind === 'follow' ? X.cur.step.check(val) : X.cur.rev ? REV.check(X.cur.id, val) : A.checkTyped(X.cur.id, val);
 		inp.disabled = true; card.querySelectorAll('button:not(.ql-skip-typing)').forEach(b => { b.disabled = true; });
 		inp.className = 'ql-input ' + Typo.fb(r.ok);
-		grade(r.ok, r.ok === 'near' ? Typo.note(val) : !r.ok && !giveUp ? (r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '');
+		grade(r.ok, r.ok === 'near' ? Typo.note(val) : !r.ok && !giveUp ? (r.note ? r.note : r.close ? `So close — check the spelling (“${esc(val)}”).` : `You typed “${esc(val)}”.`) : '');
 	}
 	$('.ql-next').addEventListener('click', () => { if (X && X.answered) nextStep(); });
 	// Skip: the question goes away as if it was never asked. A review draws another one in its place
@@ -1032,7 +1063,7 @@ window.QuickLearn = function (A) {
 		}
 		nextStep();
 	}
-	window.addSkip($('.ql-next'), skipCur, () => !!(X && X.cur && !X.answered && X.cur.kind !== 'offer' && X.cur.kind !== 'study'));
+	window.addSkip($('.ql-next'), skipCur, () => !!(X && X.cur && !X.answered && X.cur.kind !== 'offer' && X.cur.kind !== 'study' && X.cur.kind !== 'story'));
 	document.addEventListener('keydown', e => {
 		if (!X || $('.ql-session').hidden || A.root.hidden || !$('.ql-exit-box').hidden) return;
 		if (e.key === 'Enter' && X.answered && !e.repeat && document.activeElement !== $('.ql-next')) { e.preventDefault(); nextStep(); return; }
@@ -1061,7 +1092,7 @@ window.QuickLearn = function (A) {
 		screen('done'); toTop('.ql-done');
 		// missed ones (in a review, or still missed first try in a practice) can be practised again without counting
 		const canPractice = X.practice || isReviewType(X.type);
-		lastMistakes = canPractice ? [...s.missed].filter(id => s.missStyle[id]).map(id => ({ id, style: s.missStyle[id] })) : [];
+		lastMistakes = canPractice ? [...s.missed].filter(id => s.missStyle[id]).map(id => ({ id, style: s.missStyle[id], rev: s.missRev[id] })) : [];
 		const mb = $('.ql-done-mistakes');
 		mb.hidden = !lastMistakes.length;
 		mb.innerHTML = `${X.practice ? 'Practice the ones I still missed' : 'Play just my mistakes'} (${lastMistakes.length})<span class="seg-note">doesn't count</span>`;

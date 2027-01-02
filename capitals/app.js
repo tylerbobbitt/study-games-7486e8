@@ -750,9 +750,31 @@
 		setupZoom(1, 40, k => dots.attr('r', 3.2 / Math.sqrt(k) + 0.6 / k));
 		$('#map-help').textContent = 'Colored by Quick Learn level · pink = up next';
 	}
+	// reverse questions show the whole world with nothing marked until you answer
+	function renderBlankWorld() {
+		currentRender = renderBlankWorld;
+		const [w, h] = mapSize();
+		svg.attr('viewBox', `0 0 ${w} ${h}`).selectAll('*').remove();
+		hideTip();
+		const path = d3.geoPath(d3.geoNaturalEarth1().fitExtent([[10, 10], [w - 10, h - 10]], { type: 'Sphere' }));
+		mapG = svg.append('g');
+		mapG.append('path').attr('class', 'sphere').attr('d', path({ type: 'Sphere' }));
+		mapG.append('path').attr('class', 'graticule').attr('d', path(d3.geoGraticule10()));
+		mapG.append('g').selectAll('path').data(ALL).join('path').attr('class', 'country').attr('d', c => path(c.feature)).attr('fill', 'var(--land)');
+		setupZoom(1, 40);
+	}
 	const bySize = list => list.slice().sort((a, b) => b.area - a.area).map(c => c.id);
 	const QL = window.QuickLearn({
 		daily: { noun: 'capital' },
+		reviewToggles: [{ key: 'reverse', label: 'Mix in reverse questions', note: '(name the country)', def: false }],
+		reverse: {
+			can: id => { const a = norm(byId[id].name), b = norm(byId[id].capital); return !a.includes(b) && !b.includes(a); },   // Mexico City would give it away
+			promptHTML: id => `<strong>${esc(byId[id].capital)}</strong> is the capital of which country?`,
+			mcOptions: id => { const c = byId[id]; return shuffle([c, ...pickDistractors(c, 3)]).map(o => ({ label: o.name, ok: o.id === id, note: o.id === id ? '' : `The capital of ${esc(o.name)} is ${esc(o.capital)}.` })); },
+			check: (id, v) => checkName(byId[id], v),
+			placeholder: 'Type the country',
+			answerHTML: id => `<span class="answer">${esc(byId[id].name)}</span>`
+		},
 		root: $('#step-ql'),
 		storageKey: 'capitalsTrainer.quicklearn.v1',
 		allIds: PLAYABLE.map(c => c.id),
@@ -781,7 +803,7 @@
 		record, isLearned,
 		getProgress: () => JSON.stringify(progress),
 		setProgress: str => { progress = JSON.parse(str); saveProgress(); },
-		renderItem: (id, revealed) => { S.queue = [id]; S.idx = 0; S.answered = revealed; renderPlay(); $('#map-help').textContent = 'Scroll to zoom · drag to pan'; },
+		renderItem: (id, revealed, hide, rev) => { S.queue = [id]; S.idx = 0; S.answered = revealed; if (rev && !revealed) renderBlankWorld(); else renderPlay(); $('#map-help').textContent = 'Scroll to zoom · drag to pan'; },
 		renderHome: renderLevelMap,
 		setTabsVisible: v => { $('#main-tabs').hidden = !v; },
 		settingsNote: 'Uses your Easy/Hard, country-name and neighbor-name settings from the Play tab.'
@@ -1105,5 +1127,5 @@
 	openQL('daily');
 
 	// expose for debugging
-	window.__capitals = { S, ALL, byId, PLAYABLE, norm, checkTyped, focusParts, M, MS, checkName, flagOf, pinTolerance };
+	window.__capitals = { S, checkName, ALL, byId, PLAYABLE, norm, checkTyped, focusParts, M, MS, flagOf, pinTolerance };
 })();

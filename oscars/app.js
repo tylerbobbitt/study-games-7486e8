@@ -402,6 +402,7 @@
 
 	function startRound(ids, isRedo) {
 		S.queue = orderIds(ids); S.idx = 0; S.results = []; S.isRedo = isRedo;
+		S.qlRev = false;
 		$('#play-label').textContent = `${S.roundLabel}${isRedo ? ' · Redo' : ''} · ${S.mode === 'learn' ? 'Learn' : 'Test'} · ${S.difficulty === 'easy' ? 'Easy' : 'Hard'}`;
 		$('#learn-ui').hidden = S.mode !== 'learn';
 		$('#test-ui').hidden = S.mode !== 'test';
@@ -580,6 +581,13 @@
 				: (easy && !revealed && q.cat === 'picture' ? '<div class="cast-label">No cast photos for this film</div>' : '');
 		}
 		const nomList = revealed && !hide.size ? `<div class="nominees"><div class="nom-title">Nominees</div>${q.noms.map(n => `<div class="nom ${n.win ? 'win' : ''}">${n.win ? '★' : '·'} ${isPerson(q) ? `${esc(n.name)} <i>${esc(filmsOf(n))}</i>${(n.role || []).length ? ` <span class="as">as ${esc(n.role.join(' / '))}</span>` : ''}` : `<i>${esc(filmsOf(n))}</i>${(n.writers || []).length ? ` <span class="as">${esc(n.writers.join(', '))}</span>` : ''}`}</div>`).join('')}</div>` : '';
+		if (S.qlRev && !revealed) {   // reverse question: everything but the year
+			$('#stage').innerHTML = `<div class="stage-inner"><div class="stage-cer">Which year?</div><div class="stage-cat">${CAT_NAME[q.cat]}</div>
+				${photos.replace(/<div class="cast-label">.*?<\/div>/, '')}
+				<div class="stage-film">${esc(q.winners.map(n => isPerson(q) ? n.name : filmsOf(n)).join(' & '))}</div>
+				${isPerson(q) ? `<div class="stage-by">for <i>${esc(q.winners.map(filmsOf).join(' / '))}</i></div>` : ''}</div>`;
+			return;
+		}
 		$('#stage').innerHTML = `<div class="stage-inner">
 			<div class="stage-cer">${ord(q.cer)} Academy Awards · ${q.year} <span class="muted">(films of ${esc(q.filmYear)})</span></div>
 			<div class="stage-cat">${CAT_NAME[q.cat]}</div>
@@ -679,6 +687,53 @@
 	bindSeg('stat-metric', v => { S.statMetric = v; renderStatsGrid(); });
 	document.querySelectorAll('#main-tabs .tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'stats' ? openStats() : t.dataset.view === 'ql' || t.dataset.view === 'daily' ? openQL(t.dataset.view) : exitToSetup()));
 
+	// ---------- year stories ----------
+	// how one ceremony fits together, worked out from the winners: films by how many of these eight awards they took, then
+	// the winners who had won before. Director and the screenplays are always in it, learned or not
+	const STORY_ORDER = ['picture', 'director', 'actor', 'actress', 'supActor', 'supActress', 'origScreen', 'adaptScreen'];
+	const listText = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+	function yearStory(cer) {
+		const films = [], repeats = [];
+		ALLQ.filter(q => q.cer === cer).sort((a, b) => STORY_ORDER.indexOf(a.cat) - STORY_ORDER.indexOf(b.cat)).forEach(q => q.winners.forEach(n => {
+			let f = films.find(x => n.fid.some(i => x.fids.includes(i)));
+			if (!f) films.push(f = { fids: [], title: filmsOf(n), cats: [], parts: [] });
+			f.fids.push(...n.fid);
+			f.cats.push(q.cat); f.parts.push(`<b>${CAT_NAME[q.cat]}</b>${isPerson(q) ? ` (${esc(n.name)})` : ''}`);
+			if (isPerson(q)) (n.pids || [n.pid]).forEach((pid, k) => {
+				const before = ALLQ.filter(p => p.cer < cer && isPerson(p) && p.winners.some(w => (w.pids || [w.pid]).includes(pid))).sort((a, b) => a.cer - b.cer);
+				const name = n.pids && n.names ? n.names[k] : n.name;
+				if (before.length && name && !repeats.some(r => r.pid === pid)) repeats.push({ pid, text: `<b>${esc(name)}</b> had won before: ${listText([...new Set(before.map(p => p.cat))].map(c => `${CAT_NAME[c]} in ${listText(before.filter(p => p.cat === c).map(p => p.year))}`))}.` });
+			});
+		}));
+		films.sort((a, b) => b.cats.length - a.cats.length || STORY_ORDER.indexOf(a.cats[0]) - STORY_ORDER.indexOf(b.cats[0]));
+		const pic = films.find(f => f.cats.includes('picture')), top = films[0];
+		const lead = top.cats.length === 1 ? 'The big awards were spread out: no film won more than one of these.'
+			: pic === top || pic.cats.length === top.cats.length ? (pic.cats.length >= 4 ? `<i>${esc(pic.title)}</i> was the film of the year, with ${pic.cats.length} of these awards.` : `<i>${esc(pic.title)}</i> won Best Picture and ${pic.cats.length - 1} more of these awards.`)
+			: `<i>${esc(pic.title)}</i> won Best Picture, but <i>${esc(top.title)}</i> won the most of these awards.`;
+		return { films, repeats, lead, pic };
+	}
+	const storyHTML = id => {
+		const q = byId[id], s = yearStory(q.cer);
+		return `<div class="ql-new-badge">Year story</div><div class="ql-study-q">${ord(q.cer)} Academy Awards · films of ${esc(q.filmYear)}</div><div class="ql-study-a">${q.year}</div>
+			<p class="story-lead">${s.lead}</p>
+			<ul class="story-films">${s.films.map(f => `<li><i>${esc(f.title)}</i> won ${listText(f.parts)}.</li>`).join('')}</ul>
+			${s.repeats.length ? `<p class="story-more">${s.repeats.map(r => r.text).join('<br>')}</p>` : ''}`;
+	};
+	function renderStoryStage(id) {
+		const q = byId[id], s = yearStory(q.cer);
+		currentRender = null; $('#grid').style.display = 'none'; $('#stage').hidden = false; $('#grid-help').hidden = true; hideTip();
+		$('#stage').innerHTML = `<div class="stage-inner"><div class="stage-cer">${ord(q.cer)} Academy Awards</div><div class="stage-cat">The ${q.year} Oscars</div>
+			<div class="stage-by">Best Picture</div><div class="stage-film">${esc(s.pic.title)}</div></div>`;
+	}
+	// reverse questions: the winner is given, you say the year of the ceremony
+	const winnersLine = q => q.winners.map(n => isPerson(q) ? `<strong>${esc(n.name)}</strong> (<i>${esc(filmsOf(n))}</i>)` : `<strong><i>${esc(filmsOf(n))}</i></strong>`).join(' and ');
+	function checkYear(q, input) {
+		const g = input.replace(/\D/g, ''), is = y => g === String(y) || (g.length === 2 && g === String(y).slice(2));
+		if (is(q.year)) return { ok: true };
+		const filmYears = String(q.filmYear).split('/').map((y, i, a) => (i ? a[0].slice(0, 4 - y.length) + y : y));
+		return { ok: false, note: filmYears.some(is) ? `${esc(input)} is when the film came out. The ceremony was in ${q.year}.` : '' };
+	}
+
 	// ---------- quick learn ----------
 	const showGrid = () => { $('#grid').style.display = 'block'; $('#stage').hidden = true; $('#grid-help').hidden = false; };
 	const chrono = (dir, list) => list.slice().sort((a, b) => (dir === 'old' ? a.cer - b.cer : b.cer - a.cer) || CATS.indexOf(a.cat) - CATS.indexOf(b.cat)).map(q => q.id);
@@ -694,6 +749,18 @@
 	} catch (e) { /* no saved state yet */ }
 	const QL = window.QuickLearn({
 		daily: { noun: 'award', batch: 'year' },
+		story: { html: storyHTML, render: renderStoryStage },
+		reverse: {
+			can: () => true,
+			promptHTML: id => `${winnersLine(byId[id])} won <strong>${CAT_NAME[byId[id].cat]}</strong> at which year's Oscars? <span class="muted">(the year of the ceremony)</span>`,
+			mcOptions: id => {
+				const y = byId[id].year, near = YEARS.filter(x => x !== y).sort((a, b) => Math.abs(a - y) - Math.abs(b - y)).slice(0, 10);
+				return [y, ...shuffle(near).slice(0, 4)].sort((a, b) => a - b).map(x => ({ label: String(x), ok: x === y, note: x === y ? '' : `You picked ${x}.` }));
+			},
+			check: (id, v) => checkYear(byId[id], v),
+			placeholder: 'Type the year',
+			answerHTML: id => `<span class="answer">${byId[id].year}</span>, the ${ord(byId[id].cer)} Academy Awards (films of ${esc(byId[id].filmYear)})`
+		},
 		root: $('#step-ql'),
 		storageKey: 'oscarsTrainer.quicklearn.v1',
 		get allIds() { return Q.map(q => q.id); },
@@ -724,6 +791,7 @@
 		},
 		promptHTML: id => { const q = byId[id], f = filmHint(q); return `${askWhat(q)}${f ? ` for <i>${esc(f)}</i>` : ''} at the <strong>${q.year}</strong> Oscars?`; },
 		reviewToggles: [
+			{ key: 'reverse', label: 'Mix in reverse questions', note: '(name the year)', def: false },
 			{ key: 'photos', label: 'Show photos', def: false },
 			{ key: 'film', label: 'Show the film', note: '(acting awards, director)', def: false, excludes: ['filmToo'] },
 			{ key: 'filmToo', label: 'Also guess the film', note: '(acting awards, director)', def: false, mainFollow: true, excludes: ['film'] },
@@ -760,7 +828,7 @@
 		record, isLearned,
 		getProgress: () => JSON.stringify(progress),
 		setProgress: str => { progress = JSON.parse(str); saveProgress(); },
-		renderItem: (id, revealed, hide) => { S.qlHide = new Set(hide || []); S.queue = [id]; S.idx = 0; S.answered = revealed; $('#grid').style.display = 'none'; $('#stage').hidden = false; $('#grid-help').hidden = true; hideTip(); renderStage(); },
+		renderItem: (id, revealed, hide, rev) => { S.qlRev = !!rev; S.qlHide = new Set(hide || []); S.queue = [id]; S.idx = 0; S.answered = revealed; $('#grid').style.display = 'none'; $('#stage').hidden = false; $('#grid-help').hidden = true; hideTip(); renderStage(); },
 		renderHome: (levelOf, upNext, K) => {
 			showGrid();
 			const draw = () => drawGrid({
@@ -781,5 +849,5 @@
 	setRange(S.from, S.to); S.untouched = true; updateSetup();
 	updateProgress();
 	openQL('daily');
-	window.__oscars = { S, Q, byId, checkPerson, checkFilm, checkRole, roleForms, nameForms, filmForms, PHOTOS };
+	window.__oscars = { S, Q, yearStory, storyHTML, checkYear, byId, checkPerson, checkFilm, checkRole, roleForms, nameForms, filmForms, PHOTOS };
 })();
